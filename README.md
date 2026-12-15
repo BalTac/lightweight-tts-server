@@ -5,7 +5,7 @@
 One FastAPI process, one YAML file, any machine: CPU always works, a GPU is used when there is
 one (CUDA, ROCm, Vulkan where the engine supports it). Engines are adapters: Kokoro, Phonon,
 XTTS-v2, Supertonic, Chatterbox, Qwen3-TTS and any OpenAI-compatible TTS on another machine or
-in the cloud. Adding a new one means writing one small class — ask an LLM to write it from
+in the cloud. Adding a new one means writing one small class — or ask an LLM to write it from
 `src/lwtts/adapters/_template.py`.
 
 ## What it gives you
