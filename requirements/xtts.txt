@@ -1,0 +1,11 @@
+# XTTS-v2 resident worker (kind: resident). Own venv:
+#   python -m venv engines/xtts && engines/xtts/bin/pip install -r requirements/xtts.txt
+# On Windows, install torch/torchaudio with the CUDA index:
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
+coqui-tts==0.28.0
+torch>=2.6
+torchaudio>=2.6
+transformers>=5.0
+fastapi>=0.110
+uvicorn>=0.27
+numpy>=1.26

@@ -1,0 +1,64 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lightweight-tts-server"
+version = "0.1.0"
+description = "Lightweight, hardware-agnostic TTS/STT server: OpenAI-compatible endpoints, pluggable engines, agent-friendly docs."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "BalTac" }]
+keywords = [
+  "tts", "stt", "text-to-speech", "speech-to-text", "openai-compatible",
+  "whisper", "xtts", "kokoro", "phonon", "self-hosted",
+]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+]
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn>=0.27",
+  "pyyaml>=6.0",
+  "python-multipart>=0.0.9",
+  "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+# Hardware: install ONE onnxruntime build. They share the same import name
+# (`onnxruntime`) and cannot live in the same environment.
+cpu = ["onnxruntime>=1.20"]
+cuda = [
+  "onnxruntime-gpu>=1.23,<2",
+  # Windows needs the CUDA DLLs next to the GPU build; Kokoro wants cuDNN
+  # 9.5.1.17 (other versions fail on the CUDA EP and silently fall back to CPU).
+  "nvidia-cublas-cu12>=12.4; sys_platform == 'win32'",
+  "nvidia-cudnn-cu12==9.5.1.17; sys_platform == 'win32'",
+  "nvidia-cuda-nvrtc-cu12>=12.4; sys_platform == 'win32'",
+]
+rocm = ["onnxruntime-rocm>=1.22,<2; sys_platform == 'linux'"]
+# ONNX Runtime ships no official Vulkan build: Vulkan belongs to engine-level
+# runtimes (llama.cpp / ggml, etc.). Kept so `pip install .[vulkan]` documents
+# the intent; see docs/api.md "Backends".
+vulkan = []
+
+# Engines that can run in the same environment (add only what you use).
+stt = ["faster-whisper>=1.1"]
+kokoro = ["kokoro-onnx>=0.6"]
+phonon = ["ptts"]
+# Heavy or conflicting engines live in their own venv (kind: resident / one_shot):
+#   engines/xtts/requirements.txt         coqui-tts + torch, served by a worker
+#   engines/<name>/requirements.txt       one-shot runner
+# See docs/adding-an-engine.md.
+
+[project.scripts]
+lwtts = "lwtts.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

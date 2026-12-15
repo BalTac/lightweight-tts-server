@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+
+# local configuration and user data (root only: examples/voices is source)
+/config.yaml
+/models/
+/voices/
+/voices-phonon/
+/profiles.json
+/state/
+/out/
+
+# engine virtualenvs
+/engines/*/
+!engines/README.md

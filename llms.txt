@@ -1,0 +1,53 @@
+# lightweight-tts-server
+
+> Small, hardware-agnostic TTS/STT server with OpenAI-compatible endpoints and pluggable
+> engines (Kokoro, Phonon, XTTS-v2, Supertonic, Chatterbox, Qwen3-TTS, remote/cloud).
+> Apache-2.0 code; model weights keep their own licences.
+
+## For an LLM calling the server
+
+Read docs/agent-usage.md (recipes) and docs/api.md (every field). Short version:
+
+- Base URL http://127.0.0.1:8123 (config server.host/port). If server.auth_token is set, send
+  `Authorization: Bearer <token>` on every route except GET /health.
+- Discover first: GET /health (device, engines, loaded, backend) · GET /v1/models (engines +
+  capabilities: languages, voices, max_chunk) · GET /v1/audio/voices?model=<engine>.
+- Short text: POST /v1/audio/speech
+  {"model": "<from /v1/models>", "input": "text", "voice": "optional", "language": "it",
+   "response_format": "wav|mp3|opus"}  -> audio bytes + headers x-audio-seconds, x-rtf, x-engine.
+- Long text: POST /v1/audio/chunk {"input": "...", "model": "..."} for the split plan, or
+  POST /v1/audio/speech/queue and poll GET /v1/audio/queue/<id> until status "done", then
+  GET /v1/audio/queue/<id>/audio. Cancel with DELETE /v1/audio/queue/<id>. Same request =
+  same job (idempotent). 429 = queue full.
+- Transcription (only if stt.enabled): POST /v1/audio/transcriptions multipart file -> JSON text.
+- Prewarm: POST /v1/audio/prewarm {"engine": "..."}. Free GPU: POST /v1/models/unload.
+- Errors: {"detail": "..."}; 400 bad request, 401 auth, 404/409 job, 413 upload, 429 queue,
+  500 synthesis failed, 503 engine cannot load / STT disabled.
+- Optional ASR self-check (off by default): asr_check.enabled + stt.enabled -> synthesise,
+  transcribe, WER, regenerate up to max_attempts; headers x-asr-wer, x-asr-attempts.
+  Improves WER, costs RTF (each retry is another synthesis).
+
+## For an LLM adding an engine
+
+Read docs/adding-an-engine.md; start from src/lwtts/adapters/_template.py
+(BaseAdapter: capabilities, available/load/unload, synthesize). Kinds: in_process,
+one_shot, resident (HTTP worker), remote (HTTP elsewhere). Declare it in the config:
+
+    engines:
+      my-engine:
+        kind: in_process
+        adapter: lwtts.engines.my_engine:MyEngineAdapter
+        model_dir: ./models/my-engine
+
+## Files
+
+- README.md — overview, hardware matrix, install matrix, quickstart
+- config.example.yaml — every key, commented
+- docs/api.md — endpoint reference
+- docs/agent-usage.md — LLM recipes
+- docs/adding-an-engine.md — adapter contract + "ask an LLM" prompt
+- docs/benchmarks.md — measured RTF and ASR word-match (quality: TTS-Arena-V2)
+- docs/licenses.md — licences of code, models and weights
+- examples/voices/README.md — voice profile format and cloning pipeline
+- examples/remote-worker/README.md — distributed inference across machines
+- requirements/ — per-engine venv requirements (xtts, chatterbox, supertonic)

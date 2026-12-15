@@ -1,0 +1,120 @@
+# lightweight-tts-server — example configuration
+#
+# Copy to config.yaml next to the server (or point LWTT_CONFIG at it) and edit.
+# Paths are relative to this file unless absolute.
+# Environment overrides: LWTT_CONFIG, LWTT_HOST, LWTT_PORT, LWTT_AUTH_TOKEN,
+# LWTT_DEVICE, and LWTT_ENGINE_<NAME>_DEVICE for a single engine.
+
+server:
+  host: 127.0.0.1
+  port: 8123
+  # Bearer token required on every request when set. Leave null on loopback.
+  auth_token: null
+
+# Preferred hardware backend: auto | cuda | rocm | vulkan | cpu
+# "auto" picks the first backend available, in that order. If loading an engine
+# on the chosen backend fails, the next one in the chain is tried (cuda -> cpu)
+# and /health reports the backend really in use.
+device: auto
+
+# Default language: used for TTS text normalisation and for STT.
+language: it
+
+# Speech-to-text (faster-whisper). Needed for /v1/audio/transcriptions and for
+# asr_check. Off by default: the server is a TTS server first.
+stt:
+  enabled: false
+  model_dir: ./models/large-v3-turbo     # local CTranslate2 model
+  model_id: whisper-large-v3-turbo
+  device: auto                            # auto | cuda | cpu
+  compute: auto                           # auto -> int8_float16 (GPU) / int8 (CPU)
+  language: it
+  max_upload_mb: 25
+
+# Voice profiles. `dir` holds one folder per voice: <name>/ref.wav (+ optional
+# meta.yaml). `phonon_dir` holds .safetensors voice files. Both start empty:
+# cloned voices are not shipped with the server (see examples/voices/).
+voices:
+  dir: ./voices
+  phonon_dir: ./voices-phonon
+
+# Optional JSON file with named synthesis profiles (voice, temperature, ...),
+# served by /v1/audio/profiles. See docs/api.md.
+profiles:
+  path: ./profiles.json
+
+# Asynchronous synthesis queue (/v1/audio/speech/queue).
+queue:
+  ttl_s: 1800        # finished jobs are kept this long
+  max_active: 2      # jobs synthesising at once; more get 429
+  chunk_max: 750     # characters per chunk when a text is queued whole
+
+prewarm:
+  engine: null       # load this engine at startup (null = lazily on first use)
+
+# Optional self-check: synthesise -> transcribe -> WER/similarity; if the
+# result is worse than `threshold` (0 = identical, 1 = all wrong), the text is
+# regenerated, up to `max_attempts` times. Improves WER, costs RTF.
+# Off by default and never used in normal conversation.
+asr_check:
+  enabled: false
+  threshold: 0.20
+  max_attempts: 3
+  language: it
+
+# Engine adapters, by name (the name is the `model` in /v1/audio/speech).
+# Each block is passed to the adapter verbatim; `kind` picks how it runs:
+#   in_process  library in this process        (kokoro, phonon)
+#   one_shot    subprocess per request in a venv (chatterbox, turbo, qwen3, ...)
+#   resident    HTTP worker subprocess started on demand (xtts)
+#   remote      HTTP service on another machine (distributed inference)
+engines:
+  kokoro:
+    enabled: false
+    kind: in_process
+    model_dir: ./models/kokoro
+    voice: if_sara
+
+  phonon:
+    enabled: false
+    kind: in_process
+    model: hf://gradium/phonon-40m-it
+    quant: f32
+    lang: it
+    default_voice: gaia
+    token_env: HF_TOKEN              # name of the env var holding the HF token
+
+  xtts:
+    enabled: false
+    kind: resident
+    venv: ./engines/xtts             # requirements/xtts.txt installed here
+    port: 8124
+    chunk_max: 300
+    pron_map: ./pron-map.json        # optional {word: pronunciation} overrides
+    # model: tts_models/multilingual/multi-dataset/xtts_v2
+    # idle_unload_s: 300             # the worker unloads itself when idle
+
+  # One-shot engines: a subprocess per request in their own venv (VRAM freed at exit).
+  supertonic:
+    enabled: false
+    kind: one_shot
+    venv: ./engines/supertonic       # requirements/supertonic.txt
+    languages: [it, en, fr, es]
+    model: supertonic-3
+    voice: M1
+
+  chatterbox:
+    enabled: false
+    kind: one_shot
+    venv: ./engines/chatterbox       # requirements/chatterbox.txt
+    languages: [it, en]
+    ref: ./voices/example/ref.wav    # reference wav for the voice clone
+
+  # Example of an engine on another machine (LAN or tailnet). The remote
+  # service exposes the same OpenAI-compatible /v1/audio/speech API.
+  remote-example:
+    enabled: false
+    kind: remote
+    base_url: http://192.168.1.50:8008
+    auth_env: VOICE_API_KEY          # name of the env var with the bearer token
+    models: [omnivoice, qwen3tts, vibevoice]

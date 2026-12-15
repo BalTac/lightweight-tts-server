@@ -1,0 +1,17 @@
+lightweight-tts-server
+Copyright 2026 BalTac
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The Apache-2.0 licence covers the code in this repository only. Engines,
+models and weights that the server downloads or references keep their own
+licences (see docs/licenses.md). In particular:
+
+  - XTTS-v2 weights (Coqui)      Coqui Public Model License (CPML) - custom licence, read https://coqui.ai/cpml
+  - coqui-tts (Idiap fork)        MPL-2.0
+  - Kokoro-82M                    Apache-2.0
+  - faster-whisper / Whisper      MIT
+  - Phonon (Gradium, `ptts`)      see the package and its model licence
+  - ONNX Runtime                  MIT
+
+Nothing in this repository redistributes model weights or cloned voices.

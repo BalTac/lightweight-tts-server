@@ -1,0 +1,7 @@
+# Chatterbox / Chatterbox Turbo one-shot venv (kind: one_shot):
+#   python -m venv engines/chatterbox && engines/chatterbox/bin/pip install -r requirements/chatterbox.txt
+chatterbox-tts>=0.1.7
+torch>=2.6
+torchaudio>=2.6
+transformers>=5.0
+numpy>=1.26
