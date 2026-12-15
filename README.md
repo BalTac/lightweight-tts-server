@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banner.png" alt="lightweight-tts-server — OpenAI-compatible TTS/STT server with pluggable engines" width="100%">
+</p>
+
 # lightweight-tts-server
 
 **A small, hardware-agnostic TTS/STT server with OpenAI-compatible endpoints and pluggable engines.**
