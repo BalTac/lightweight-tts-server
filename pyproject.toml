@@ -12,8 +12,11 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "BalTac" }]
 keywords = [
-  "tts", "stt", "text-to-speech", "speech-to-text", "openai-compatible",
-  "whisper", "xtts", "kokoro", "phonon", "self-hosted",
+  "text-to-speech", "tts", "speech-to-text", "stt", "asr",
+  "openai-compatible", "openai-api", "self-hosted", "local-tts", "voice-cloning",
+  "whisper", "kokoro", "xtts", "xtts-v2", "coqui-tts", "phonon",
+  "supertonic", "chatterbox", "qwen3-tts", "onnxruntime",
+  "fastapi", "cuda", "rocm", "ai-agents", "llm-tools",
 ]
 classifiers = [
   "Programming Language :: Python :: 3",
