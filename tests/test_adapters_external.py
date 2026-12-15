@@ -197,3 +197,69 @@ def test_oneshot_adapter_reports_runner_failure(tmp_path):
     adapter.load(Backend.CUDA)
     with pytest.raises(RuntimeError, match="engine exploded"):
         adapter.synthesize("x")
+
+
+GUARDED_WORKER = r'''
+import io, json, os, sys, wave
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        self._send(200, b'{"status":"ok"}' if self.path == "/health" else b"{}")
+
+    def do_POST(self):
+        n = int(self.headers.get("content-length", 0))
+        _ = json.loads(self.rfile.read(n) or b"{}")
+        cnt_file = os.environ["GUARD_COUNTER_FILE"]
+        try:
+            attempt = int(open(cnt_file, encoding="utf-8").read().strip() or "0") + 1
+        except OSError:
+            attempt = 1
+        open(cnt_file, "w", encoding="utf-8").write(str(attempt))
+        # attempt 1 returns 10s (abnormal repetition for short text), attempt 2 returns 1s (good)
+        frames = 24000 * 10 if attempt == 1 else 24000 * 1
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000)
+            w.writeframes(b"\x01\x00" * frames)
+        self._send(200, buf.getvalue())
+
+    def _send(self, code, body):
+        self.send_response(code)
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+port = int(sys.argv[sys.argv.index("--port") + 1])
+HTTPServer(("127.0.0.1", port), H).serve_forever()
+'''
+
+
+def test_xtts_adapter_autorestart_and_duration_guard(tmp_path, monkeypatch):
+    worker = tmp_path / "guard_worker.py"
+    worker.write_text(GUARDED_WORKER, encoding="utf-8")
+    counter = tmp_path / "count.txt"
+    monkeypatch.setenv("GUARD_COUNTER_FILE", str(counter))
+
+    ref = _wav(tmp_path / "ref.wav")
+    adapter = _TestXtts("xtts", {
+        "port": _free_port(), "worker_script": str(worker), "start_timeout_s": 15,
+        "guard_min_chars": 10, "guard_attempts": 3,
+    }, None)
+    adapter.load(Backend.CPU)
+    # Simulate worker crash: terminate child process while adapter.loaded is True
+    adapter._proc.terminate()
+    adapter._proc.wait(timeout=5)
+    assert adapter._worker_alive() is False
+
+    # Next synthesize auto-restarts worker AND triggers duration guard on attempt 1 (10s -> 1s)
+    res = adapter.synthesize("Questa e una frase abbastanza lunga per il test.", voice=str(ref))
+    assert adapter._worker_alive() is True
+    assert counter.read_text(encoding="utf-8") == "2"
+    assert len(res.pcm) == 24000 * 2
+    adapter.unload()

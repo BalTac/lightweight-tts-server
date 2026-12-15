@@ -23,6 +23,8 @@ def _watchdog(app, stop: threading.Event, every: float = 20.0) -> None:
             dropped = registry.unload_idle()
             if dropped:
                 log.info("idle unload: %s", ", ".join(dropped))
+            if app.state.stt.unload_idle():
+                log.info("idle unload: stt")
             jobs.cleanup()
         except Exception:  # noqa: BLE001 - housekeeping must never kill the server
             log.exception("watchdog step failed")
@@ -58,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         stop.set()
         app.state.queue.shutdown()
+        app.state.registry.unload_all()
+        app.state.stt.unload()
     return 0
 
 

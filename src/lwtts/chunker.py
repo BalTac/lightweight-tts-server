@@ -1073,95 +1073,58 @@ def _en_number_str(raw: str, language: str) -> str:
 
 
 # ── abbreviazioni italiane ──────────────────────────────────────────
-# Elenco curato di abbreviazioni d'uso comune nello scritto italiano: formule di
-# cortesia, titoli, rinvii, documenti, recapiti, date, ragioni sociali.
-# Il dato è l'abbreviazione e la sua forma estesa.
-# Il punto finale resta attaccato ("dottore. Bianchi"): su XTTS lo trasforma in
-# pausa l'unpunctuate.
+# Solo abbreviazioni grafiche non ambigue con punto obbligatorio (unica eccezione
+# "piva"), per evitare falsi positivi su parole comuni ("app", "ago", "set",
+# "mar", "gen", "es", "n", ecc.). Il punto finale resta attaccato ("dottore.
+# Bianchi"): su XTTS lo trasforma in pausa l'unpunctuate.
 _ABBREV_END = r"(?=\s|$|[,.;:\)\]\}!?])"
 
 # (forma abbreviata, forma estesa)
 _IT_ABBREV_STEMS: list[tuple[str, str]] = [
     # cortesia
-    (r"spett\.?(?:\s*le\.?)?", "spettabile"),
-    (r"egr\.?", "egregio"),
-    (r"gent\.?\s*mo\.?", "gentilissimo"),
-    (r"gent\.?\s*ma\.?", "gentilissima"),
-    (r"ill\.?\s*mo\.?", "illustrissimo"),
-    (r"ill\.?\s*ma\.?", "illustrissima"),
-    (r"c\.?\s*a\.?", "cortese attenzione"),
+    (r"spett\.\s*le\.?", "spettabile"),
+    (r"spett\.", "spettabile"),
+    (r"egr\.", "egregio"),
+    (r"gent\.\s*mo\.?", "gentilissimo"),
+    (r"gent\.\s*ma\.?", "gentilissima"),
+    (r"ill\.\s*mo\.?", "illustrissimo"),
+    (r"ill\.\s*ma\.?", "illustrissima"),
     # titoli e professioni
-    (r"sig\.?\s*ra\.?", "signora"),
-    (r"sig\.?\s*na\.?", "signorina"),
-    (r"sigg\.?", "signori"),
-    (r"sig\.?", "signor"),
-    (r"dott\.?\s*ssa\.?", "dottoressa"),
-    (r"dott\.?\s*comm\.?", "dottore commercialista"),
-    (r"dott\.?", "dottore"),
-    (r"prof\.?\s*ssa\.?", "professoressa"),
-    (r"prof\.?", "professore"),
-    (r"ing\.?", "ingegnere"),
-    (r"arch\.?", "architetto"),
-    (r"avv\.?", "avvocato"),
-    (r"geom\.?", "geometra"),
-    (r"rag\.?", "ragioniere"),
-    (r"comm\.?", "commercialista"),
+    (r"sig\.\s*ra\.?", "signora"),
+    (r"sig\.\s*na\.?", "signorina"),
+    (r"sigg\.", "signori"),
+    (r"sig\.", "signor"),
+    (r"dott\.\s*ssa\.?", "dottoressa"),
+    (r"dott\.\s*comm\.?", "dottore commercialista"),
+    (r"dott\.", "dottore"),
+    (r"prof\.\s*ssa\.?", "professoressa"),
+    (r"prof\.", "professore"),
+    (r"ing\.", "ingegnere"),
+    (r"avv\.", "avvocato"),
+    (r"geom\.", "geometra"),
     # rinvii e latinismi
-    (r"ecc\.?", "eccetera"),
-    (r"etc\.?", "eccetera"),
-    (r"p\.?\s*es\.?", "per esempio"),
-    (r"ad\.?\s*es\.?", "ad esempio"),
-    (r"es\.?", "per esempio"),
-    (r"cfr\.?", "confronta"),
-    (r"vd\.?", "vedi"),
-    (r"vv\.?", "vedi"),
+    (r"ecc\.", "eccetera"),
+    (r"etc\.", "eccetera"),
+    (r"p\.\s*es\.", "per esempio"),
+    (r"ad\s+es\.", "ad esempio"),
+    (r"cfr\.", "confronta"),
+    (r"vd\.", "vedi"),
     # struttura di documenti e rinvii
-    (r"fig\.?", "figura"),
-    (r"tab\.?", "tabella"),
-    (r"eq\.?", "equazione"),
-    (r"sez\.?", "sezione"),
-    (r"sec\.?", "sezione"),
-    (r"cap\.?", "capitolo"),
-    (r"par\.?", "paragrafo"),
-    (r"app\.?", "appendice"),
-    (r"pagg\.?", "pagine"),
-    (r"pag\.?", "pagina"),
+    (r"fig\.", "figura"),
+    (r"sez\.", "sezione"),
+    (r"pagg\.", "pagine"),
+    (r"pag\.", "pagina"),
     # recapiti e numerazione
-    (r"tel\.?", "telefono"),
-    (r"cell\.?", "cellulare"),
-    (r"int\.?", "interno"),
-    (r"cod\.?\s*fisc\.?", "codice fiscale"),
-    (r"c\.?\s*f\.?", "codice fiscale"),
-    (r"p\.?\s*iva\.?", "partita iva"),
+    (r"tel\.", "telefono"),
+    (r"cod\.\s*fisc\.", "codice fiscale"),
+    (r"p\.\s*iva\.?", "partita iva"),
     (r"piva", "partita iva"),
-    (r"nn\.?", "numeri"),
-    (r"nr\.?", "numero"),
-    (r"n\.?", "numero"),
-    # formule d'ufficio
-    (r"u\.?\s*s\.?", "ultimo scorso"),
-    (r"p\.?\s*v\.?", "prossimo venturo"),
-    # ragioni sociali
-    (r"s\.?\s*r\.?\s*l\.?", "società a responsabilità limitata"),
-    (r"s\.?\s*p\.?\s*a\.?", "società per azioni"),
-    (r"s\.?\s*n\.?\s*c\.?", "società in nome collettivo"),
-    (r"s\.?\s*a\.?\s*s\.?", "società in accomandita semplice"),
-    (r"coop\.?", "cooperativa"),
-    (r"onlus", "organizzazione non lucrativa di utilità sociale"),
-    # mesi (date in forma breve)
-    (r"gen\.?", "gennaio"),
-    (r"feb\.?", "febbraio"),
-    (r"mar\.?", "marzo"),
-    (r"apr\.?", "aprile"),
-    (r"mag\.?", "maggio"),
-    (r"giu\.?", "giugno"),
-    (r"lug\.?", "luglio"),
-    (r"ago\.?", "agosto"),
-    (r"set\.?", "settembre"),
-    (r"ott\.?", "ottobre"),
-    (r"nov\.?", "novembre"),
-    (r"dic\.?", "dicembre"),
-    # indirizzi web
-    (r"www\.?", "doppia vu doppia vu doppia vu"),
+    (r"nr\.", "numero"),
+    # ragioni sociali puntate (lette come sigle)
+    (r"s\.r\.l\.?", "esse erre elle"),
+    (r"s\.p\.a\.?", "esse pi a"),
+    (r"s\.n\.c\.?", "esse enne ci"),
+    (r"s\.a\.s\.?", "esse a esse"),
 ]
 
 
@@ -1175,10 +1138,100 @@ _IT_ABBREV: list[tuple[re.Pattern[str], str]] = [
 
 
 def expand_italian_abbreviations(text: str) -> str:
-    """sostituisce le abbreviazioni italiane con la parola intera (sig. -> signor)."""
+    """Sostituisce le abbreviazioni italiane non ambigue con la forma estesa."""
+    if not text:
+        return ""
+    out, protected = _stash_spans(text, _PROTECTED_SPAN_RE)
     for rx, repl in _IT_ABBREV:
-        text = rx.sub(repl, text)
-    return text
+        out = rx.sub(repl, out)
+    return _restore_spans(out, protected)
+
+
+# ── sigle e acronimi (italiano) ─────────────────────────────────────
+# Tabella condivisa di grafia fonetica italiana per sigle maiuscole che i
+# motori TTS tendono a pronunciare all'inglese o come parole intere.
+IT_ACRONYMS: dict[str, str] = {
+    # Hardware & sistemi
+    "GPU": "gi pi iu",
+    "CPU": "ci pi iu",
+    "VRAM": "vi ram",
+    "SSD": "esse esse di",
+    "HDD": "acca di di",
+    "USB": "u esse bi",
+    "PC": "pi ci",
+    "OS": "o esse",
+    "DMA": "di emme a",
+    # Rete & web
+    "IP": "i pi",
+    "URL": "u erre elle",
+    "DNS": "di enne esse",
+    "VPN": "vi pi enne",
+    "SSH": "esse esse acca",
+    "HTTP": "acca ti ti pi",
+    "HTTPS": "acca ti ti pi esse",
+    "HTML": "acca ti emme elle",
+    "TCP": "ti ci pi",
+    "UDP": "u di pi",
+    "TLS": "ti elle esse",
+    "SSL": "esse esse elle",
+    "API": "a pi i",
+    # Formati, software & AI
+    "AI": "a i",
+    "LLM": "elle elle emme",
+    "TTS": "ti ti esse",
+    "STT": "esse ti ti",
+    "ASR": "a esse erre",
+    "XTTS": "iks ti ti esse",
+    "RTF": "erre ti effe",
+    "WER": "vu e erre",
+    "PDF": "pi di effe",
+    "SQL": "esse cu elle",
+    "CSV": "ci esse vu",
+    "XML": "iks emme elle",
+    "JSON": "geison",
+    "ONNX": "oninx",
+    "GGUF": "gi gi u effe",
+    "CLI": "ci elle i",
+    "GUI": "gi u i",
+    "AWS": "a vu esse",
+    "CNN": "ci enne enne",
+    "DSA": "di esse a",
+    "UTC": "u ti ci",
+    # Sigle societarie, fiscali e geografiche
+    "SRL": "esse erre elle",
+    "SPA": "esse pi a",
+    "SNC": "esse enne ci",
+    "SAS": "esse a esse",
+    "CF": "ci effe",
+    "UE": "u e",
+    "US": "u esse",
+    "USA": "u esse a",
+    "UK": "u kappa",
+    "PA": "pi a",
+}
+
+_ACRONYM_TOKEN_RE = re.compile(r"\b[A-Z][A-Z0-9]{1,5}\b")
+
+
+def expand_italian_acronyms(
+    text: str,
+    acronyms: Mapping[str, str] | None = None,
+) -> str:
+    """Espande le sigle maiuscole note nella relativa grafia italiana, preservando gli span protetti."""
+    if not text:
+        return ""
+    out, protected = _stash_spans(text, _PROTECTED_SPAN_RE)
+    if acronyms is None:
+        out = _ACRONYM_TOKEN_RE.sub(lambda m: IT_ACRONYMS.get(m.group(0), m.group(0)), out)
+    else:
+        table = {**IT_ACRONYMS, **{str(k): str(v) for k, v in acronyms.items()}}
+        if all(_ACRONYM_TOKEN_RE.fullmatch(k) for k in table):
+            out = _ACRONYM_TOKEN_RE.sub(lambda m: table.get(m.group(0), m.group(0)), out)
+        elif table:
+            keys = sorted(table, key=len, reverse=True)
+            rx = re.compile(r"\b(?:" + "|".join(re.escape(k) for k in keys) + r")\b")
+            out = rx.sub(lambda m: table[m.group(0)], out)
+    return _restore_spans(out, protected)
 
 
 def sanitize_for_tts(
@@ -1187,8 +1240,10 @@ def sanitize_for_tts(
     *,
     normalize_accents: bool = True,
     normalize_numbers: bool = True,
+    normalize_acronyms: bool = True,
+    acronyms: Mapping[str, str] | None = None,
 ) -> str:
-    """Normalizza Unicode NFC, accenti/omografi italiani e numeri/orari/simboli."""
+    """Normalizza Unicode NFC, accenti/omografi italiani, numeri/simboli, abbreviazioni e sigle."""
     if not text:
         return ""
     out = unicodedata.normalize("NFC", text)
@@ -1199,6 +1254,8 @@ def sanitize_for_tts(
         out = normalize_numbers_and_symbols(out, language=lang)
     if lang in ("it", "ita", "italian"):
         out = expand_italian_abbreviations(out)
+        if normalize_acronyms:
+            out = expand_italian_acronyms(out, acronyms=acronyms)
     return out
 
 
@@ -1210,6 +1267,7 @@ def plan(
     language: str = "it",
     normalize_accents: bool = True,
     normalize_numbers: bool = True,
+    normalize_acronyms: bool = True,
     profile: EngineChunkProfile | None = None,
 ) -> dict:
     """Chunk plan for a caller: chunks with lengths, no synthesis.
@@ -1222,6 +1280,7 @@ def plan(
         language=language,
         normalize_accents=normalize_accents,
         normalize_numbers=normalize_numbers,
+        normalize_acronyms=normalize_acronyms,
     )
     if profile is None:
         profile = get_profile(engine)

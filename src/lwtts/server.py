@@ -8,10 +8,12 @@ Routes mirror the OpenAI audio API where it exists (/v1/audio/speech,
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import logging
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -34,13 +36,41 @@ MAX_CHUNK_MIN, MAX_CHUNK_MAX = 80, 8000
 
 # ── helpers ─────────────────────────────────────────────────────────
 
+_profiles_cache: dict[Path, tuple[float, dict[str, Any]]] = {}
+
+
 def _profiles(cfg: Config) -> dict[str, Any]:
     path = cfg.resolve(cfg.profiles.path)
     try:
+        mtime = path.stat().st_mtime
+        cached = _profiles_cache.get(path)
+        if cached is not None and cached[0] == mtime:
+            return cached[1]
         data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
+        parsed = data if isinstance(data, dict) else {}
+        _profiles_cache[path] = (mtime, parsed)
+        return parsed
     except (OSError, ValueError):
+        _profiles_cache.pop(path, None)
         return {}
+
+
+_CHOCO_FFMPEG_BIN = Path(r"C:\ProgramData\chocolatey\lib\ffmpeg\tools\ffmpeg\bin")
+
+
+def _ffmpeg_real(path: str) -> str:
+    """Resolve Chocolatey's ffmpeg shim to the real binary so timeouts kill the encoder."""
+    if sys.platform != "win32":
+        return path
+    p = Path(path)
+    try:
+        if p.exists() and p.stat().st_size < 5_000_000:
+            alt = _CHOCO_FFMPEG_BIN / p.name
+            if alt.exists() and alt.stat().st_size > 5_000_000:
+                return str(alt)
+    except OSError:
+        pass
+    return path
 
 
 def _resolve_profile(cfg: Config, name: str | None) -> tuple[str | None, dict[str, Any]]:
@@ -61,6 +91,7 @@ def encode_audio(pcm: bytes, sample_rate: int, fmt: str) -> tuple[bytes, str]:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise HTTPException(400, f"response_format {fmt!r} needs ffmpeg on PATH")
+    ffmpeg = _ffmpeg_real(ffmpeg)
     opus = fmt in ("opus", "ogg", "oga")
     with tempfile.TemporaryDirectory(prefix="lwtts-") as td:
         src = Path(td) / "in.wav"
@@ -82,10 +113,14 @@ def encode_audio(pcm: bytes, sample_rate: int, fmt: str) -> tuple[bytes, str]:
 def _engine_or_400(registry: Registry, name: str | None) -> str:
     names = registry.names()
     if name:
-        engine = str(name).lower()
-        if engine not in names:
-            raise HTTPException(400, f"unknown engine {engine!r}; enabled: {', '.join(names) or 'none'}")
-        return engine
+        raw = str(name)
+        if raw in names:
+            return raw
+        low = raw.lower()
+        for candidate in names:
+            if candidate.lower() == low:
+                return candidate
+        raise HTTPException(400, f"unknown engine {low!r}; enabled: {', '.join(names) or 'none'}")
     if not names:
         raise HTTPException(400, "no engine is enabled in the config")
     return names[0]
@@ -118,6 +153,10 @@ def create_app(cfg: Config, registry: Registry | None = None,
     reg = registry if registry is not None else Registry(cfg)
     jobs = queue if queue is not None else JobQueue(cfg, reg, on_done=deliver)
     stt = Stt(cfg)
+    if hasattr(reg, "set_gpu_alloc_hook") and hasattr(stt, "unload"):
+        reg.set_gpu_alloc_hook(stt.unload)
+    if hasattr(stt, "set_gpu_alloc_hook") and hasattr(reg, "unload_gpu"):
+        stt.set_gpu_alloc_hook(reg.unload_gpu)
 
     app = FastAPI(title="lightweight-tts-server", version=__version__)
     app.state.cfg = cfg
@@ -129,7 +168,7 @@ def create_app(cfg: Config, registry: Registry | None = None,
         token = cfg.server.auth_token
         if not token or request.url.path == "/health":
             return
-        if request.headers.get("authorization", "") != f"Bearer {token}":
+        if not hmac.compare_digest(request.headers.get("authorization", ""), f"Bearer {token}"):
             raise HTTPException(401, "missing or invalid bearer token")
 
     # ── health / models ─────────────────────────────────────────────
@@ -150,7 +189,8 @@ def create_app(cfg: Config, registry: Registry | None = None,
 
     @app.post("/v1/models/unload", dependencies=[Depends(auth)])
     def unload_all() -> dict[str, Any]:
-        return {"status": "unloaded", "engines": reg.unload_all(), "stt": stt.unload()}
+        return {"status": "unloaded", "engines": reg.unload_all(), "stt": stt.unload(),
+                "vram_free_mb": device.vram_free_mb()}
 
     # ── voices / profiles ───────────────────────────────────────────
 
@@ -178,11 +218,15 @@ def create_app(cfg: Config, registry: Registry | None = None,
             adapter = reg._adapters.get(str(engine).lower())
             if adapter is not None:
                 settings = adapter.settings
-        try:
-            max_chunk = int(payload.get("max_chunk") or 750)
-        except (TypeError, ValueError):
-            max_chunk = 750
-        max_chunk = max(MAX_CHUNK_MIN, min(max_chunk, MAX_CHUNK_MAX))
+        raw_max = payload.get("max_chunk")
+        if raw_max is None:
+            max_chunk = None
+        else:
+            try:
+                max_chunk = int(raw_max)
+            except (TypeError, ValueError):
+                max_chunk = 750
+            max_chunk = max(MAX_CHUNK_MIN, min(max_chunk, MAX_CHUNK_MAX))
         target = payload.get("target_chars")
         try:
             target = int(target) if target is not None else None
@@ -228,6 +272,8 @@ def create_app(cfg: Config, registry: Registry | None = None,
             voice = prof.get("voice")
         params = body.get("params") if isinstance(body.get("params"), dict) else {}
         params = {**{k: v for k, v in prof.items() if k != "voice"}, **params}
+        if body.get("speed") is not None and "speed" not in params:
+            params["speed"] = body["speed"]
         fmt = str(body.get("response_format") or "wav").lower()
 
         t0 = time.perf_counter()
@@ -289,15 +335,27 @@ def create_app(cfg: Config, registry: Registry | None = None,
         if not text:
             raise HTTPException(400, "empty input")
         engine = _engine_or_400(reg, payload.get("model") or payload.get("engine"))
+        lang = str(payload.get("language") or cfg.language).split("-")[0].lower()
+        _prof_name, prof = _resolve_profile(cfg, payload.get("profile"))
+        voice = payload.get("voice")
+        if voice in (None, "", "default"):
+            voice = prof.get("voice")
+        params = payload.get("params") if isinstance(payload.get("params"), dict) else {}
+        params = {**{k: v for k, v in prof.items() if k != "voice"}, **params}
+        if payload.get("speed") is not None and "speed" not in params:
+            params["speed"] = payload["speed"]
         try:
             max_chunk = int(payload.get("max_chunk") or cfg.queue.chunk_max)
         except (TypeError, ValueError):
             max_chunk = cfg.queue.chunk_max
         max_chunk = max(MAX_CHUNK_MIN, min(max_chunk, MAX_CHUNK_MAX))
         try:
-            job = jobs.submit(text, engine, voice=payload.get("voice"),
-                              language=payload.get("language"), max_chunk=max_chunk,
+            job = jobs.submit(text, engine, voice=voice,
+                              language=lang, max_chunk=max_chunk,
+                              params=params,
                               idempotency_key=payload.get("idempotency_key"))
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
         except UnknownEngine as e:
             raise HTTPException(400, str(e)) from None
         except QueueFull as e:
@@ -351,11 +409,20 @@ def create_app(cfg: Config, registry: Registry | None = None,
         response_format: str = Form("json"),
         prompt: str | None = Form(None),
     ):
-        data = await file.read()
+        limit = int(cfg.stt.max_upload_mb) * 1024 * 1024
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > limit:
+                raise HTTPException(413, f"payload over {cfg.stt.max_upload_mb} MB")
+            chunks.append(chunk)
+        data = b"".join(chunks)
         if not data:
             raise HTTPException(400, "empty file")
-        if len(data) > int(cfg.stt.max_upload_mb) * 1024 * 1024:
-            raise HTTPException(413, f"payload over {cfg.stt.max_upload_mb} MB")
         if not stt.enabled:
             raise HTTPException(503, "STT disabled: set stt.enabled: true in the config")
         suffix = Path(file.filename or "audio.wav").suffix or ".wav"
@@ -372,6 +439,17 @@ def create_app(cfg: Config, registry: Registry | None = None,
         out["elapsed"] = round(time.perf_counter() - t0, 2)
         if response_format == "text":
             return PlainTextResponse(out["text"])
+        if response_format == "verbose_json":
+            return {
+                "task": "transcribe",
+                "language": out.get("language"),
+                "duration": out.get("duration"),
+                "text": out["text"],
+                "segments": [
+                    {"id": i, **s} for i, s in enumerate(out.get("segments") or [])
+                ],
+                "elapsed": out["elapsed"],
+            }
         return out
 
     return app

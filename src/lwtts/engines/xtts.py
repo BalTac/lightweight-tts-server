@@ -148,20 +148,10 @@ class XttsAdapter(BaseAdapter):
         ref = self.settings.get("ref")
         return self._resolve(ref) if ref else None
 
-    def synthesize(self, text: str, voice: str | None = None, **params: Any) -> SynthResult:
-        if self._proc is None:
-            raise RuntimeError("xtts worker is not running")
-        lang = str(params.get("language") or (self.cfg.language if self.cfg is not None else "it"))
-        ref = self._resolve_voice(voice)
-        if ref is None:
-            raise ValueError(f"voice {voice!r} not found: give a reference wav or a name in {self._voices_dir()}")
-        body: dict[str, Any] = {
-            "text": xtts_text.clean(text, lang=lang, expand=self._expand_table()),
-            "lang": lang, "ref": str(ref),
-        }
-        for key in ("temperature", "speed", "repetition_penalty", "top_k", "top_p"):
-            if key in params and params[key] is not None:
-                body[key] = params[key]
+    def _worker_alive(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def _post_speech(self, body: dict[str, Any]) -> SynthResult:
         req = urllib.request.Request(
             f"{self._base}/speech", data=json.dumps(body).encode("utf-8"),
             headers={"content-type": "application/json"},
@@ -173,9 +163,71 @@ class XttsAdapter(BaseAdapter):
             detail = e.read().decode("utf-8", "replace")[:300]
             raise RuntimeError(f"xtts worker HTTP {e.code}: {detail}") from None
         with wave.open(io.BytesIO(wav)) as w:
+            if w.getnchannels() != 1 or w.getsampwidth() != 2:
+                raise RuntimeError(
+                    f"xtts worker returned unsupported WAV format ({w.getnchannels()}ch, {w.getsampwidth() * 8}-bit)"
+                )
             sr = w.getframerate()
             pcm = w.readframes(w.getnframes())
         return SynthResult(pcm=pcm, sample_rate=int(sr))
+
+    def _synth_with_restart(self, body: dict[str, Any]) -> SynthResult:
+        try:
+            return self._post_speech(body)
+        except urllib.error.URLError as e:
+            prev = self.backend or Backend.CPU
+            log.warning("%s: worker unreachable (%s); restarting on %s", self.name, e, prev)
+            self.unload()
+            self.load(prev)
+            return self._post_speech(body)
+
+    def synthesize(self, text: str, voice: str | None = None, **params: Any) -> SynthResult:
+        if not self._worker_alive():
+            if self.loaded:
+                prev = self.backend or Backend.CPU
+                log.warning("%s: worker exited unexpectedly; restarting on %s", self.name, prev)
+                self.unload()
+                self.load(prev)
+            else:
+                raise RuntimeError("xtts worker is not running")
+        lang = str(params.get("language") or (self.cfg.language if self.cfg is not None else "it"))
+        ref = self._resolve_voice(voice)
+        if ref is None:
+            raise ValueError(f"voice {voice!r} not found: give a reference wav or a name in {self._voices_dir()}")
+        cleaned = xtts_text.clean(text, lang=lang, expand=self._expand_table())
+        body: dict[str, Any] = {
+            "text": cleaned,
+            "lang": lang, "ref": str(ref),
+        }
+        for key in ("temperature", "speed", "repetition_penalty", "top_k", "top_p"):
+            if key in params and params[key] is not None:
+                body[key] = params[key]
+
+        guard = bool(self.settings.get("duration_guard", True))
+        min_chars = int(self.settings.get("guard_min_chars", 20))
+        if not guard or len(cleaned) < min_chars:
+            return self._synth_with_restart(body)
+
+        chars_per_sec = float(self.settings.get("guard_chars_per_sec", 13.0))
+        max_ratio = float(self.settings.get("guard_max_ratio", 1.45))
+        attempts = max(1, int(self.settings.get("guard_attempts", 3)))
+        expected = len(cleaned) / max(1.0, chars_per_sec)
+        limit = max_ratio * expected
+        best: tuple[float, SynthResult] | None = None
+        for attempt in range(attempts):
+            res = self._synth_with_restart(body)
+            audio_s = (len(res.pcm) / 2 / res.sample_rate) if res.sample_rate > 0 else 0.0
+            if best is None or audio_s < best[0]:
+                best = (audio_s, res)
+            if audio_s <= limit:
+                if attempt > 0:
+                    log.info("%s: repetition guard recovered on attempt %d (%.1fs <= %.1fs)",
+                             self.name, attempt + 1, audio_s, limit)
+                return res
+            log.warning("%s: suspicious duration %.1fs > %.1fs (attempt %d/%d)",
+                        self.name, audio_s, limit, attempt + 1, attempts)
+        assert best is not None
+        return best[1]
 
     def list_voices(self) -> list[Voice]:
         d = self._voices_dir()

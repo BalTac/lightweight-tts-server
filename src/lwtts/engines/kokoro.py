@@ -8,8 +8,11 @@ raises and the registry falls back to the next backend.
 """
 from __future__ import annotations
 
+import gc
 import logging
 import os
+import sys
+import threading
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -24,6 +27,43 @@ _PROVIDER = {
     Backend.ROCM: "ROCMExecutionProvider",
     Backend.CPU: "CPUExecutionProvider",
 }
+
+
+def _preload_windows_cuda_dlls() -> list[str]:
+    """Ensure NVIDIA CUDA wheel DLLs inside site-packages are visible on Windows."""
+    if sys.platform != "win32":
+        return []
+    added: list[str] = []
+    try:
+        import onnxruntime as ort  # noqa: PLC0415
+    except Exception:  # noqa: BLE001
+        return []
+    ort_file = getattr(ort, "__file__", None)
+    if ort_file:
+        sp = Path(ort_file).resolve().parent.parent
+        dirs = [str(sp / "nvidia" / sub / "bin") for sub in ("cublas", "cudnn", "cuda_nvrtc")]
+        existing = [d for d in dirs if Path(d).is_dir()]
+        if existing:
+            cur_path = os.environ.get("PATH", "")
+            parts = cur_path.split(os.pathsep) if cur_path else []
+            new_parts = [d for d in existing if d not in parts]
+            if new_parts:
+                os.environ["PATH"] = os.pathsep.join([*new_parts, *parts])
+            add_dll = getattr(os, "add_dll_directory", None)
+            for d in existing:
+                if callable(add_dll):
+                    try:
+                        add_dll(d)
+                    except OSError:
+                        pass
+                added.append(d)
+    preload = getattr(ort, "preload_dlls", None)
+    if callable(preload):
+        try:
+            preload()
+        except Exception:  # noqa: BLE001
+            pass
+    return added
 
 
 class KokoroAdapter(BaseAdapter):
@@ -41,6 +81,7 @@ class KokoroAdapter(BaseAdapter):
         super().__init__(name, settings, cfg)
         self._kokoro: Any = None
         self.providers: list[str] = []
+        self._synth_lock = threading.Lock()
 
     def _dir(self) -> Path:
         raw = self.settings.get("model_dir", "./models/kokoro")
@@ -59,7 +100,10 @@ class KokoroAdapter(BaseAdapter):
         return (d / "kokoro-v1.0.onnx").is_file() and (d / "voices-v1.0.bin").is_file()
 
     def load(self, backend: Backend) -> None:
-        provider = _PROVIDER[Backend(backend)]     # KeyError: backend has no ORT provider
+        backend_enum = Backend(backend)
+        provider = _PROVIDER[backend_enum]     # KeyError: backend has no ORT provider
+        if backend_enum is Backend.CUDA:
+            _preload_windows_cuda_dlls()
         from kokoro_onnx import Kokoro
 
         d = self._dir()
@@ -84,6 +128,7 @@ class KokoroAdapter(BaseAdapter):
         self._kokoro = None
         self.providers = []
         super().unload()
+        gc.collect()
 
     def synthesize(self, text: str, voice: str | None = None, **params: Any) -> SynthResult:
         if self._kokoro is None:
@@ -95,7 +140,8 @@ class KokoroAdapter(BaseAdapter):
         v = voice if voice and voice in names else (default if default in names else (names[0] if names else default))
         lang = str(params.get("language") or (self.cfg.language if self.cfg is not None else "it"))
         speed = float(params.get("speed", self.settings.get("speed", 1.0)))
-        samples, sr = self._kokoro.create(text, voice=v, speed=speed, lang=lang)
+        with self._synth_lock:
+            samples, sr = self._kokoro.create(text, voice=v, speed=speed, lang=lang)
         audio = np.clip(np.asarray(samples, dtype=np.float32), -1.0, 1.0)
         return SynthResult(pcm=(audio * 32767).astype("<i2").tobytes(), sample_rate=int(sr))
 

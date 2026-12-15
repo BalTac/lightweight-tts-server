@@ -74,3 +74,53 @@ def test_plan_chunks_text_and_normalises():
     assert out["count"] == len(out["chunks"]) > 1
     assert all(c["chars"] <= 100 for c in out["chunks"])
     assert "tre e cinquanta" in out["chunks"][0]["text"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ho scaricato una nuova app sul telefono.",
+        "Cerco un ago in un pagliaio.",
+        "Il set di dati e il mar Mediterraneo.",
+        "Apri l'app. Chiudi la tab. Trova un ago.",
+        "Il file app.py e https://www.example.com/API/app restano intatti.",
+        "Ho parlato ai miei amici in ssh.",
+    ],
+)
+def test_no_abbreviation_or_acronym_false_positives(text):
+    out = chunker.sanitize_for_tts(text)
+    assert out == text
+    assert chunker.sanitize_for_tts(out) == out
+
+
+def test_dotted_abbreviations_still_expand():
+    src = "Il dott. Bianchi, la prof.ssa Rossi, p. es. pag. 12, ecc."
+    out = chunker.sanitize_for_tts(src)
+    for expected in ("dottore", "professoressa", "per esempio", "pagina", "eccetera"):
+        assert expected in out
+    assert chunker.sanitize_for_tts(out) == out
+
+    companies = chunker.sanitize_for_tts("Rossi S.r.l. e Bianchi S.p.A.")
+    assert "esse erre elle" in companies
+    assert "esse pi a" in companies
+    assert chunker.sanitize_for_tts(companies) == companies
+
+
+def test_uppercase_acronyms_expand_and_override():
+    src = "La GPU e le API REST su HTTP/HTTPS e il mercato US con modelli AI."
+    out = chunker.sanitize_for_tts(src)
+    for expected in (
+        "gi pi iu",
+        "a pi i",
+        "acca ti ti pi",
+        "acca ti ti pi esse",
+        "u esse",
+        "a i",
+    ):
+        assert expected in out
+    assert "REST" in out
+    assert chunker.sanitize_for_tts(out) == out
+
+    custom = chunker.sanitize_for_tts("La GPU veloce", acronyms={"GPU": "gi pi u"})
+    assert custom == "La gi pi u veloce"
+    assert chunker.sanitize_for_tts(custom, acronyms={"GPU": "gi pi u"}) == custom

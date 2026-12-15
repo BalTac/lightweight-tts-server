@@ -7,12 +7,13 @@ the chain when a load fails, unloads idle engines and answers the questions
 """
 from __future__ import annotations
 
+import gc
 import importlib
 import logging
 import threading
 import time
 from importlib.metadata import entry_points
-from typing import Any
+from typing import Any, Callable
 
 from . import device
 from .config import Config, ConfigError
@@ -73,9 +74,23 @@ class Registry:
         self.cfg = cfg
         self._adapters: dict[str, BaseAdapter] = {}
         self._last_used: dict[str, float] = {}
+        self._engine_locks: dict[str, threading.RLock] = {}
+        self._in_flight: dict[str, int] = {}
+        self._on_gpu_alloc: Callable[[], None] | None = None
         self._lock = threading.RLock()
         if discover:
             self.discover()
+
+    def set_gpu_alloc_hook(self, cb: Callable[[], None] | None) -> None:
+        self._on_gpu_alloc = cb
+
+    def _engine_lock(self, name: str) -> threading.RLock:
+        with self._lock:
+            lock = self._engine_locks.get(name)
+            if lock is None:
+                lock = threading.RLock()
+                self._engine_locks[name] = lock
+            return lock
 
     # ── discovery ────────────────────────────────────────────────────
 
@@ -110,6 +125,21 @@ class Registry:
         requested = str(adapter.settings.get("device") or self.cfg.device)
         return device.candidates(requested, adapter.capabilities.backends)
 
+    def unload_gpu(self, *, exclude: str | None = None) -> list[str]:
+        """Unload loaded GPU engines (CUDA/ROCm), skipping active or excluded ones."""
+        dropped: list[str] = []
+        for name, adapter in list(self._adapters.items()):
+            if name == exclude or not adapter.loaded:
+                continue
+            if adapter.backend not in (Backend.CUDA, Backend.ROCM):
+                continue
+            with self._lock:
+                if self._in_flight.get(name, 0) > 0:
+                    continue
+            if self.unload(name):
+                dropped.append(name)
+        return dropped
+
     def ensure_loaded(self, name: str) -> BaseAdapter:
         """Lazy load; on a load failure walk the rest of the backend chain."""
         adapter = self.get(name)
@@ -126,6 +156,29 @@ class Registry:
                 raise NoBackend(f"{name}: {e}") from None
             errors: list[str] = []
             for backend in chain:
+                if backend in (Backend.CUDA, Backend.ROCM):
+                    if self.cfg.gpu.busy_url:
+                        device.wait_for_external_gpu(
+                            self.cfg.gpu.busy_url,
+                            self.cfg.gpu.busy_wait_s,
+                            on_busy=lambda: (
+                                self.unload_gpu(exclude=name),
+                                self._on_gpu_alloc() if self._on_gpu_alloc is not None else None,
+                            ),
+                        )
+                    if self.cfg.gpu.exclusive:
+                        self.unload_gpu(exclude=name)
+                        if self._on_gpu_alloc is not None:
+                            self._on_gpu_alloc()
+                    min_vram = int(self.cfg.gpu.min_free_vram_mb)
+                    if min_vram > 0:
+                        free = device.vram_free_mb()
+                        if free is not None and free < min_vram:
+                            msg = f"insufficient free VRAM ({free} < {min_vram} MiB)"
+                            errors.append(f"{backend}: {msg}")
+                            log.warning("engine %s skipped %s (%s); trying next backend",
+                                        name, backend, msg)
+                            continue
                 try:
                     adapter.load(backend)
                 except Exception as e:  # noqa: BLE001 - any failure can fall back
@@ -144,23 +197,37 @@ class Registry:
 
     def synthesize(self, name: str, text: str, voice: str | None = None,
                    **params: Any) -> SynthResult:
-        adapter = self.ensure_loaded(name)
-        try:
-            return adapter.synthesize(text, voice=voice, **params)
-        finally:
-            self._last_used[name] = time.monotonic()
+        self.get(name)
+        with self._engine_lock(name):
+            with self._lock:
+                self._in_flight[name] = self._in_flight.get(name, 0) + 1
+            try:
+                adapter = self.ensure_loaded(name)
+                return adapter.synthesize(text, voice=voice, **params)
+            finally:
+                with self._lock:
+                    cur = self._in_flight.get(name, 1) - 1
+                    if cur <= 0:
+                        self._in_flight.pop(name, None)
+                    else:
+                        self._in_flight[name] = cur
+                self._last_used[name] = time.monotonic()
 
     def unload(self, name: str) -> bool:
         adapter = self._adapters.get(name)
         if adapter is None:
             return False
-        with self._lock:
-            if not adapter.loaded:
-                return False
-            adapter.unload()
-            self._last_used.pop(name, None)
-            log.info("engine %s unloaded", name)
-            return True
+        with self._engine_lock(name):
+            with self._lock:
+                if not adapter.loaded:
+                    return False
+                was_gpu = adapter.backend in (Backend.CUDA, Backend.ROCM)
+                adapter.unload()
+                self._last_used.pop(name, None)
+                if was_gpu:
+                    gc.collect()
+                log.info("engine %s unloaded", name)
+                return True
 
     def unload_all(self) -> list[str]:
         return [n for n in list(self._adapters) if self.unload(n)]
@@ -173,7 +240,11 @@ class Registry:
             timeout = adapter.idle_timeout_s
             if not adapter.loaded or not timeout or timeout <= 0:
                 continue
-            if now - self._last_used.get(name, 0.0) >= timeout:
+            with self._lock:
+                if self._in_flight.get(name, 0) > 0:
+                    continue
+                last = self._last_used.get(name, 0.0)
+            if now - last >= timeout:
                 if self.unload(name):
                     dropped.append(name)
         return dropped

@@ -14,19 +14,20 @@ import json
 import re
 from pathlib import Path
 
-from ..chunker import sanitize_for_tts
+from ..chunker import (
+    IT_ACRONYMS,
+    _PROTECTED_SPAN_RE,
+    _restore_spans,
+    _stash_spans,
+    sanitize_for_tts,
+)
 
 DEFAULT_EXPAND: dict[str, str] = {
-    "API": "a pi i", "REST": "rest", "GPU": "gi pi iu", "CPU": "ci pi iu", "RAM": "ram",
-    "VRAM": "vi ram", "TTS": "ti ti esse", "STT": "esse ti ti", "JSON": "geison",
-    "SQL": "esse cu elle", "SSH": "esse esse acca", "USB": "u esse bi", "AI": "a i",
-    "cache": "kesh",
-    "file": "fìle", "IP": "i pi",
-    "XTTS": "iks ti ti esse", "xtts": "iks ti ti esse",
-    "UTC": "u ti ci", "utc": "u ti ci", "CNN": "ci enne enne",
-    "DMA": "di emme a", "Dma": "di emme a",
-    "DSA": "di esse a", "Dsa": "di esse a",
-    "AWS": "a vu esse", "Aws": "a vu esse",
+    **IT_ACRONYMS,
+    "REST": "rest", "RAM": "ram",
+    "cache": "kesh", "file": "fìle",
+    "xtts": "iks ti ti esse", "utc": "u ti ci",
+    "Dma": "di emme a", "Dsa": "di esse a", "Aws": "a vu esse",
     "github": "ghithab", "GitHub": "ghithab", "Github": "ghithab", "GITHUB": "ghithab",
 }
 
@@ -52,14 +53,20 @@ def unpunctuate(text: str) -> str:
 
 def clean(text: str, lang: str = "it", expand: dict[str, str] | None = None) -> str:
     """Prepare text for XTTS-v2 synthesis."""
-    t = sanitize_for_tts(text, language=lang, normalize_accents=True, normalize_numbers=True)
+    t = sanitize_for_tts(
+        text, language=lang, normalize_accents=True, normalize_numbers=True, normalize_acronyms=False
+    )
     t = t.replace("«", "").replace("»", "").replace("“", "").replace("”", "")
     t = t.replace("—", ", ").replace("–", ", ")
     t = re.sub(r"(\d),(\d)", r"\1 e \2", t)          # 12,5 -> 12 e 5
     t = t.replace("%", " per cento").replace("€", " euro").replace("°C", " gradi")
     t = re.sub(r"\bms\b", "millisecondi", t)
     table = DEFAULT_EXPAND if expand is None else expand
-    for k, v in sorted(table.items(), key=lambda x: -len(x[0])):
-        t = re.sub(rf"\b{re.escape(k)}\b", v, t)
+    if table:
+        t, protected = _stash_spans(t, _PROTECTED_SPAN_RE)
+        keys = sorted(table, key=len, reverse=True)
+        rx = re.compile(r"\b(?:" + "|".join(re.escape(k) for k in keys) + r")\b")
+        t = rx.sub(lambda m: table[m.group(0)], t)
+        t = _restore_spans(t, protected)
     t = unpunctuate(t)
     return re.sub(r"\s+", " ", t).strip()

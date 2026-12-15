@@ -13,13 +13,16 @@ fallback chain, CPU last.
 from __future__ import annotations
 
 import ctypes.util
+import json
 import os
 import shutil
 import subprocess
 import sys
+import time
+import urllib.request
 from enum import StrEnum
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Callable, Iterable, Sequence
 
 
 class Backend(StrEnum):
@@ -37,6 +40,7 @@ class UnsupportedBackend(RuntimeError):
 
 
 _detected: list[Backend] | None = None
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def _cmd_ok(*cmd: str) -> bool:
@@ -44,9 +48,74 @@ def _cmd_ok(*cmd: str) -> bool:
     if not exe:
         return False
     try:
-        return subprocess.run([exe, *cmd[1:]], capture_output=True, timeout=5).returncode == 0
+        return subprocess.run(
+            [exe, *cmd[1:]], capture_output=True, timeout=5, creationflags=_NO_WINDOW
+        ).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+def vram_mb(column: str = "free") -> int | None:
+    """Query GPU memory (free/used/total) in MiB via nvidia-smi, or None."""
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run(
+            [exe, f"--query-gpu=memory.{column}", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=5, creationflags=_NO_WINDOW,
+        )
+        if out.returncode != 0:
+            return None
+        first = out.stdout.strip().splitlines()
+        return int(first[0].strip()) if first else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def vram_free_mb() -> int | None:
+    return vram_mb("free")
+
+
+def vram_used_mb() -> int | None:
+    return vram_mb("used")
+
+
+def external_gpu_busy(url: str | None, timeout_s: float = 3.0) -> bool:
+    """Return True when an external GPU service (e.g. ComfyUI /queue) reports work."""
+    if not url:
+        return False
+    try:
+        with urllib.request.urlopen(url, timeout=timeout_s) as r:
+            data = json.loads(r.read().decode("utf-8", "replace") or "{}")
+    except Exception:  # noqa: BLE001 - unreachable external service = no conflict
+        return False
+    if not isinstance(data, dict):
+        return False
+    if "queue_running" in data or "queue_pending" in data:
+        return bool(data.get("queue_running")) or bool(data.get("queue_pending"))
+    return bool(data.get("busy"))
+
+
+def wait_for_external_gpu(
+    url: str | None,
+    timeout_s: float = 0.0,
+    *,
+    on_busy: Callable[[], None] | None = None,
+    poll_s: float = 2.0,
+) -> bool:
+    """If an external GPU service is busy, run `on_busy` and wait up to `timeout_s`.
+
+    Returns True when the external service is idle (or URL unset), False if still busy.
+    """
+    if not url or not external_gpu_busy(url):
+        return True
+    if on_busy is not None:
+        on_busy()
+    deadline = time.monotonic() + max(0.0, float(timeout_s))
+    while time.monotonic() < deadline and external_gpu_busy(url):
+        time.sleep(min(poll_s, max(0.05, deadline - time.monotonic())))
+    return not external_gpu_busy(url)
 
 
 def _ort_providers() -> list[str]:

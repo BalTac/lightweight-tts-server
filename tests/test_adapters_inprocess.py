@@ -179,3 +179,33 @@ def test_phonon_declares_cpu_only(tmp_path):
     a = PhononAdapter("phonon", {}, None)
     assert a.capabilities.backends == frozenset({Backend.CPU})
     assert a.idle_timeout_s == 0
+
+
+def test_kokoro_preload_windows_cuda_dlls(tmp_path, monkeypatch):
+    from lwtts.engines import kokoro as kokoro_mod
+
+    sp = tmp_path / "site-packages"
+    ort_dir = sp / "onnxruntime"
+    cudnn_bin = sp / "nvidia" / "cudnn" / "bin"
+    cublas_bin = sp / "nvidia" / "cublas" / "bin"
+    ort_dir.mkdir(parents=True)
+    cudnn_bin.mkdir(parents=True)
+    cublas_bin.mkdir(parents=True)
+    (ort_dir / "__init__.py").write_text("", encoding="utf-8")
+
+    preloaded = []
+    added_dirs = []
+    fake_ort = types.ModuleType("onnxruntime")
+    fake_ort.__file__ = str(ort_dir / "__init__.py")
+    fake_ort.preload_dlls = lambda: preloaded.append(True)
+
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake_ort)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(os, "add_dll_directory", lambda d: added_dirs.append(d), raising=False)
+
+    found = kokoro_mod._preload_windows_cuda_dlls()
+    assert str(cudnn_bin) in found and str(cublas_bin) in found
+    assert str(cudnn_bin) in added_dirs
+    assert str(cudnn_bin) in os.environ["PATH"]
+    assert preloaded == [True]

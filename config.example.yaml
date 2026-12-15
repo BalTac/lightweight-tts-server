@@ -30,6 +30,14 @@ stt:
   compute: auto                           # auto -> int8_float16 (GPU) / int8 (CPU)
   language: it
   max_upload_mb: 25
+  idle_timeout_s: 300                     # unload STT model after N idle seconds (0 = never)
+
+# Optional GPU coordination (useful on small-VRAM cards like 6 GB GPUs).
+gpu:
+  exclusive: false                        # unload other GPU models (TTS/STT) before loading on CUDA/ROCm
+  min_free_vram_mb: 0                     # require at least N MiB free before loading on CUDA (0 = disabled)
+  busy_url: null                          # optional external queue URL (e.g. http://127.0.0.1:8188/queue)
+  busy_wait_s: 0                          # seconds to wait for busy_url to become idle
 
 # Voice profiles. `dir` holds one folder per voice: <name>/ref.wav (+ optional
 # meta.yaml). `phonon_dir` holds .safetensors voice files. Both start empty:

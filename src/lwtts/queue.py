@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import logging
 import threading
 import time
@@ -20,7 +21,7 @@ from typing import Any, Callable
 from . import chunker
 from .chunker import profile_from_settings
 from .config import Config
-from .registry import Registry
+from .registry import NoBackend, Registry, UnknownEngine
 
 log = logging.getLogger("lwtts.queue")
 
@@ -72,8 +73,10 @@ class Job:
     voice: str | None
     language: str
     chunks: list[str]
+    params: dict[str, Any] = field(default_factory=dict)
     hash: str = ""
     created_at: float = field(default_factory=time.time)
+    started_at: float | None = None
     finished_at: float | None = None
     status: str = "queued"            # queued | running | done | error | cancelled
     chunks_done: int = 0
@@ -88,6 +91,9 @@ class Job:
         return sum(len(c) for c in self.chunks)
 
     def public(self) -> dict[str, Any]:
+        total = max(1, len(self.chunks))
+        progress = 1.0 if self.status == "done" else round(self.chunks_done / total, 3)
+        elapsed_sec = round((self.finished_at or time.time()) - (self.started_at or self.created_at), 1)
         return {
             "id": self.id,
             "status": self.status,
@@ -96,6 +102,8 @@ class Job:
             "language": self.language,
             "chunks_total": len(self.chunks),
             "chunks_done": self.chunks_done,
+            "progress": progress,
+            "elapsed_sec": elapsed_sec,
             "total_chars": self.total_chars,
             "est_seconds": round(self.total_chars / CHARS_PER_SEC, 1),
             "audio_seconds": self.audio_seconds,
@@ -122,14 +130,19 @@ class JobQueue:
 
     def submit(self, text: str, engine: str, voice: str | None = None,
                language: str | None = None, max_chunk: int | None = None,
+               params: dict[str, Any] | None = None,
                idempotency_key: str | None = None) -> Job:
         adapter = self.registry.get(engine)          # UnknownEngine before anything else
         lang = (language or self.cfg.language).split("-")[0].lower()
         profile = profile_from_settings(engine, adapter.settings)
         plan = chunker.plan(text, max_chunk=max_chunk, engine=engine, language=lang, profile=profile)
         chunks = [c["text"] for c in plan["chunks"]]
+        if not chunks:
+            raise ValueError("empty input")
+        extra = dict(params or {})
+        params_json = json.dumps(extra, sort_keys=True, ensure_ascii=False)
         digest = idempotency_key or hashlib.sha256(
-            f"{text}|{engine}|{voice}|{lang}|{max_chunk}".encode("utf-8")
+            f"{text}|{engine}|{voice}|{lang}|{max_chunk}|{params_json}".encode("utf-8")
         ).hexdigest()[:32]
 
         with self._lock:
@@ -140,7 +153,7 @@ class JobQueue:
             if active >= int(self.cfg.queue.max_active) * INFLIGHT_FACTOR:
                 raise QueueFull(f"queue full: {active} jobs in flight")
             job = Job(id=uuid.uuid4().hex, engine=engine, voice=voice, language=lang,
-                      chunks=chunks, hash=digest)
+                      chunks=chunks, params=extra, hash=digest)
             self._jobs[job.id] = job
             self._by_hash[digest] = job.id
         self._pool.submit(self._run, job.id)
@@ -150,26 +163,51 @@ class JobQueue:
     # ── worker ───────────────────────────────────────────────────────
 
     def _run(self, job_id: str) -> None:
-        job = self._jobs[job_id]
-        job.status = "running"
+        with self._lock:
+            job = self._jobs[job_id]
+            if job.cancelled:
+                job.status = "cancelled"
+                if job.finished_at is None:
+                    job.finished_at = time.time()
+                return
+            job.status = "running"
+            job.started_at = time.time()
         blocks: list[bytes] = []
         sample_rate: int | None = None
         try:
             for text in job.chunks:
-                if job.cancelled:
-                    job.status = "cancelled"
-                    job.finished_at = time.time()
-                    return
-                result = self.registry.synthesize(job.engine, text, voice=job.voice)
+                with self._lock:
+                    if job.cancelled:
+                        job.status = "cancelled"
+                        job.finished_at = time.time()
+                        return
+                for attempt in range(2):
+                    try:
+                        result = self.registry.synthesize(
+                            job.engine, text, voice=job.voice, language=job.language, **job.params
+                        )
+                        break
+                    except Exception as exc:  # noqa: BLE001
+                        if attempt == 1 or isinstance(exc, (UnknownEngine, NoBackend)) or job.cancelled:
+                            raise
+                        log.warning("queue %s: chunk retry after %s: %s",
+                                    job.id[:8], type(exc).__name__, exc)
                 if sample_rate is None:
                     sample_rate = result.sample_rate
                 blocks.append(result.pcm)
                 job.chunks_done += 1
-            job.sample_rate = sample_rate or 24000
-            job.pcm = stitch(blocks, job.sample_rate)
-            job.audio_seconds = round(len(job.pcm) / 2 / job.sample_rate, 2)
-            job.status = "done"
-            job.finished_at = time.time()
+            pcm = stitch(blocks, sample_rate or 24000)
+            sr = sample_rate or 24000
+            with self._lock:
+                if job.cancelled:
+                    job.status = "cancelled"
+                    job.finished_at = time.time()
+                    return
+                job.sample_rate = sr
+                job.pcm = pcm
+                job.audio_seconds = round(len(pcm) / 2 / sr, 2)
+                job.status = "done"
+                job.finished_at = time.time()
             log.info("queue %s: done, %.2f s audio", job.id[:8], job.audio_seconds)
             if self.on_done is not None:
                 try:
@@ -177,9 +215,10 @@ class JobQueue:
                 except Exception as e:  # noqa: BLE001 - delivery must not break the job
                     log.warning("queue %s: on_done failed: %s", job.id[:8], e)
         except Exception as e:  # noqa: BLE001 - a job failure is reported, not raised
-            job.status = "error"
-            job.error = f"{type(e).__name__}: {e}"
-            job.finished_at = time.time()
+            with self._lock:
+                job.status = "error"
+                job.error = f"{type(e).__name__}: {e}"
+                job.finished_at = time.time()
             log.warning("queue %s: error: %s", job.id[:8], e)
 
     # ── inspection / control ─────────────────────────────────────────
@@ -200,13 +239,14 @@ class JobQueue:
         return job.pcm, job.sample_rate or 24000
 
     def cancel(self, job_id: str) -> dict[str, Any]:
-        job = self._job(job_id)
-        if job.status in ("queued", "running"):
-            job.cancelled = True
-            if job.status == "queued":
-                job.status = "cancelled"
-                job.finished_at = time.time()
-        return job.public()
+        with self._lock:
+            job = self._job(job_id)
+            if job.status in ("queued", "running"):
+                job.cancelled = True
+                if job.status == "queued":
+                    job.status = "cancelled"
+                    job.finished_at = time.time()
+            return job.public()
 
     def cleanup(self, now: float | None = None) -> int:
         """Drop finished jobs older than queue.ttl_s. Returns how many were removed."""

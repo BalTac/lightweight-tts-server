@@ -168,4 +168,96 @@ def test_no_adapter_found_is_a_config_error(tmp_path):
     cfg = _cfg(tmp_path, "  mystery:\n    kind: in_process\n")
     with pytest.raises(ConfigError, match="no adapter"):
         Registry(cfg)
+
+
+def test_gpu_exclusive_evicts_other_gpu_engine_and_calls_hook(tmp_path, monkeypatch):
+    monkeypatch.setattr(device, "detect", lambda refresh=False: [Backend.CUDA, Backend.CPU])
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(
+        "gpu:\n  exclusive: true\nengines:\n  a:\n    kind: in_process\n  b:\n    kind: in_process\n",
+        encoding="utf-8",
+    )
+    cfg = load_config(cfg_path, env={})
+    reg = _registry(cfg)
+    hook_calls = []
+    reg.set_gpu_alloc_hook(lambda: hook_calls.append(True))
+
+    reg.synthesize("a", "ciao")
+    assert reg.get("a").loaded and reg.get("a").backend == Backend.CUDA
+
+    reg.synthesize("b", "ciao")
+    assert reg.get("b").loaded and reg.get("b").backend == Backend.CUDA
+    assert reg.get("a").loaded is False
+    assert len(hook_calls) >= 2
+
+
+def test_min_free_vram_forces_cpu_fallback(tmp_path, monkeypatch):
+    monkeypatch.setattr(device, "detect", lambda refresh=False: [Backend.CUDA, Backend.CPU])
+    monkeypatch.setattr(device, "vram_free_mb", lambda: 1500)
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(
+        "gpu:\n  min_free_vram_mb: 2500\nengines:\n  fake:\n    kind: in_process\n",
+        encoding="utf-8",
+    )
+    cfg = load_config(cfg_path, env={})
+    reg = _registry(cfg)
+    reg.synthesize("fake", "ciao")
+    assert reg.get("fake").backend == Backend.CPU
+
+
+def test_busy_url_waits_and_evicts_before_gpu_load(tmp_path, monkeypatch):
+    monkeypatch.setattr(device, "detect", lambda refresh=False: [Backend.CUDA, Backend.CPU])
+    waited = []
+
+    def _fake_wait(url, timeout_s=0.0, *, on_busy=None, poll_s=2.0):
+        waited.append((url, timeout_s))
+        if on_busy:
+            on_busy()
+        return True
+
+    monkeypatch.setattr(device, "wait_for_external_gpu", _fake_wait)
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(
+        "gpu:\n  busy_url: http://127.0.0.1:8188/queue\n  busy_wait_s: 5\n"
+        "engines:\n  fake:\n    kind: in_process\n",
+        encoding="utf-8",
+    )
+    cfg = load_config(cfg_path, env={})
+    reg = _registry(cfg)
+    hook_calls = []
+    reg.set_gpu_alloc_hook(lambda: hook_calls.append(True))
+    reg.synthesize("fake", "ciao")
+    assert waited == [("http://127.0.0.1:8188/queue", 5)]
+    assert hook_calls == [True]
+
+
+def test_inflight_synthesis_protects_against_idle_unload(tmp_path, monkeypatch):
+    import threading
+
+    monkeypatch.setattr(device, "detect", lambda refresh=False: [Backend.CPU])
+    cfg = _cfg(tmp_path, "  fake:\n    kind: in_process\n")
+    reg = Registry(cfg, discover=False)
+    entered = threading.Event()
+    release = threading.Event()
+
+    class SlowAdapter(FakeAdapter):
+        idle_timeout_s = 1
+
+        def synthesize(self, text, voice=None, **params):
+            entered.set()
+            release.wait(timeout=5)
+            return super().synthesize(text, voice=voice, **params)
+
+    reg.register(SlowAdapter("fake", {}, cfg))
+    reg.ensure_loaded("fake")
+    reg._last_used["fake"] = 0.0
+
+    t = threading.Thread(target=lambda: reg.synthesize("fake", "ciao"))
+    t.start()
+    assert entered.wait(timeout=5)
+    # Must NOT unload while synthesize is in-flight
+    assert reg.unload_idle(now=1000.0) == []
+    release.set()
+    t.join(timeout=5)
+    assert reg.unload_idle(now=reg._last_used["fake"] + 5) == ["fake"]
 	

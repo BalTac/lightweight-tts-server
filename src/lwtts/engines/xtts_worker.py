@@ -72,9 +72,13 @@ def _watchdog() -> None:
         if IDLE <= 0:
             continue
         if _model is not None and time.monotonic() - _last >= IDLE:
+            unloaded = False
             with _lock:
-                _release()
-            print(f"xtts unloaded (idle {IDLE:.0f}s)", flush=True)
+                if _model is not None and time.monotonic() - _last >= IDLE:
+                    _release()
+                    unloaded = True
+            if unloaded:
+                print(f"xtts unloaded (idle {IDLE:.0f}s)", flush=True)
 
 
 @app.get("/health")
@@ -112,8 +116,9 @@ def speech(body: dict) -> Response:
     with wave.open(io.BytesIO(wav_bytes)) as w:
         dur = w.getnframes() / w.getframerate()
     el = time.time() - t0
+    rtf = (el / dur) if dur > 0 else 0.0
     return Response(content=wav_bytes, media_type="audio/wav",
-                    headers={"x-audio-seconds": f"{dur:.2f}", "x-rtf": f"{el / dur:.2f}",
+                    headers={"x-audio-seconds": f"{dur:.2f}", "x-rtf": f"{rtf:.2f}",
                              "x-wall-seconds": f"{el:.2f}"})
 
 

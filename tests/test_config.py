@@ -61,6 +61,10 @@ def test_env_overrides(tmp_path):
     "engines:\n  kokoro:\n    device: quantum\n",
     "unknown_section: 1\n",
     "server:\n  port: 1\n  port: 2\n  host: ''\n",
+    "stt:\n  idle_timeout_s: -1\n",
+    "gpu:\n  min_free_vram_mb: -1\n",
+    "gpu:\n  busy_wait_s: -1\n",
+    "queue:\n  ttl_s: -1\n",
 ])
 def test_invalid_config_is_rejected(tmp_path, text):
     cfg_path = tmp_path / "config.yaml"

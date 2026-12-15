@@ -90,7 +90,10 @@ class OneShotAdapter(BaseAdapter):
             cmd = [str(py), str(self._runner()), self.name, text, str(out), lang, voice or ""]
             timeout = float(self.settings.get("timeout_s", 600))
             t0 = time.perf_counter()
-            proc = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=timeout)
+            proc = subprocess.run(
+                cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                env=env, timeout=timeout,
+            )
             if proc.returncode != 0:
                 tail = (proc.stderr or proc.stdout or "").strip()[-400:]
                 raise RuntimeError(f"{self.name} rc={proc.returncode}: {tail}")

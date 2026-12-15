@@ -19,7 +19,7 @@ STT_DEVICES = ("auto", "cuda", "cpu")
 DEFAULT_CONFIG = "config.yaml"
 
 TOP_LEVEL = (
-    "server", "device", "language", "stt", "voices", "profiles",
+    "server", "device", "language", "stt", "gpu", "voices", "profiles",
     "queue", "prewarm", "asr_check", "engines",
 )
 
@@ -44,6 +44,15 @@ class SttConfig:
     compute: str = "auto"
     language: str = "it"
     max_upload_mb: int = 25
+    idle_timeout_s: int = 300
+
+
+@dataclass
+class GpuConfig:
+    exclusive: bool = False
+    min_free_vram_mb: int = 0
+    busy_url: str | None = None
+    busy_wait_s: int = 0
 
 
 @dataclass
@@ -83,6 +92,7 @@ class Config:
     device: str = "auto"
     language: str = "it"
     stt: SttConfig = field(default_factory=SttConfig)
+    gpu: GpuConfig = field(default_factory=GpuConfig)
     voices: VoicesConfig = field(default_factory=VoicesConfig)
     profiles: ProfilesConfig = field(default_factory=ProfilesConfig)
     queue: QueueConfig = field(default_factory=QueueConfig)
@@ -135,6 +145,14 @@ def _validate(cfg: Config) -> None:
         raise ConfigError("asr_check.max_attempts must be >= 1")
     if cfg.asr_check.enabled and not cfg.stt.enabled:
         raise ConfigError("asr_check.enabled needs stt.enabled: true (the check transcribes the audio)")
+    if int(cfg.stt.idle_timeout_s) < 0:
+        raise ConfigError("stt.idle_timeout_s must be >= 0")
+    if int(cfg.gpu.min_free_vram_mb) < 0:
+        raise ConfigError("gpu.min_free_vram_mb must be >= 0")
+    if int(cfg.gpu.busy_wait_s) < 0:
+        raise ConfigError("gpu.busy_wait_s must be >= 0")
+    if int(cfg.queue.ttl_s) < 0:
+        raise ConfigError("queue.ttl_s must be >= 0")
     if int(cfg.queue.max_active) < 1:
         raise ConfigError("queue.max_active must be >= 1")
     if int(cfg.queue.chunk_max) < 1:
@@ -191,6 +209,7 @@ def load_config(
     if "language" in raw:
         cfg.language = str(raw["language"]).strip().lower()
     cfg.stt = _section(raw, "stt", SttConfig)
+    cfg.gpu = _section(raw, "gpu", GpuConfig)
     cfg.voices = _section(raw, "voices", VoicesConfig)
     cfg.profiles = _section(raw, "profiles", ProfilesConfig)
     cfg.queue = _section(raw, "queue", QueueConfig)
