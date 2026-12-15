@@ -5,7 +5,7 @@ half. The packing closes a chunk when getting closer to the target would move it
 away, and absorbs the orphan tail when it fits the ceiling.
 
 Normalisation is language-pluggable: Italian has a native path (accents and
-homographs, numbers/units/symbols, VITS abbreviations, pronunciation map);
+homographs, numbers/units/symbols, Italian abbreviations, pronunciation map);
 other languages fall back to `num2words` for numbers. Add a language by adding
 a branch next to the `it` ones.
 
@@ -1072,106 +1072,106 @@ def _en_number_str(raw: str, language: str) -> str:
         return raw
 
 
-# ── abbreviazioni italiane (15/12/2026) ─────────────────────────────
-# Dalla pipeline VITS di coqui-tts 0.28 (TTS/tts/utils/text/italian/abbreviations.py,
-# PR #533 idiap/coqui-ai-TTS): sig. -> signor, dott. -> dottore, ecc. -> eccetera ...
-# La lista e' quella che i cleaner VITS usano davvero (abbreviations_it, non la aggressive).
-# Il punto finale resta attaccato ("dottore. Bianchi"): su XTTS lo mangia l'unpunctuate.
+# ── abbreviazioni italiane ──────────────────────────────────────────
+# Elenco curato di abbreviazioni d'uso comune nello scritto italiano: formule di
+# cortesia, titoli, rinvii, documenti, recapiti, date, ragioni sociali.
+# Il dato è l'abbreviazione e la sua forma estesa.
+# Il punto finale resta attaccato ("dottore. Bianchi"): su XTTS lo trasforma in
+# pausa l'unpunctuate.
 _ABBREV_END = r"(?=\s|$|[,.;:\)\]\}!?])"
 
-
-def _abbrev_rx(pattern: str):
-    return re.compile(pattern, re.IGNORECASE)
-
-
-_IT_ABBREV = [
-    # --- Courtesy / correspondence
-    (_abbrev_rx(r"\bspett\.?\s*(?:le\.?)?\b" + _ABBREV_END), "spettabile"),
-    (_abbrev_rx(r"\begr\.?\b" + _ABBREV_END), "egregio"),
-    (_abbrev_rx(r"\bgent\.?\s*mo\.?\b" + _ABBREV_END), "gentilissimo"),
-    (_abbrev_rx(r"\bgent\.?\s*ma\.?\b" + _ABBREV_END), "gentilissima"),
-    (_abbrev_rx(r"\bill\.?\s*mo\.?\b" + _ABBREV_END), "illustrissimo"),
-    (_abbrev_rx(r"\bill\.?\s*ma\.?\b" + _ABBREV_END), "illustrissima"),
-    (_abbrev_rx(r"\batt\.?\b" + _ABBREV_END), "attenzione"),
-    (_abbrev_rx(r"\bc\.?\s*a\.?\b" + _ABBREV_END), "cortese attenzione"),  # often "alla c.a."
-    # --- People / titles / professions
-    (_abbrev_rx(r"\bsig\.?" + _ABBREV_END), "signor"),
-    (_abbrev_rx(r"\bsig\.?\s*ra\.?" + _ABBREV_END), "signora"),
-    (_abbrev_rx(r"\bsig\.?\s*na\.?" + _ABBREV_END), "signorina"),
-    (_abbrev_rx(r"\bsigg\.?" + _ABBREV_END), "signori"),
-    (_abbrev_rx(r"\bdott\.?\b" + _ABBREV_END), "dottore"),
-    (_abbrev_rx(r"\bdott\.?\s*ssa\.?\b" + _ABBREV_END), "dottoressa"),
-    (_abbrev_rx(r"\bprof\.?\b" + _ABBREV_END), "professore"),
-    (_abbrev_rx(r"\bprof\.?\s*ssa\.?\b" + _ABBREV_END), "professoressa"),
-    (_abbrev_rx(r"\bing\.?\b" + _ABBREV_END), "ingegnere"),
-    (_abbrev_rx(r"\barch\.?\b" + _ABBREV_END), "architetto"),
-    (_abbrev_rx(r"\bavv\.?\b" + _ABBREV_END), "avvocato"),
-    (_abbrev_rx(r"\bgeom\.?\b" + _ABBREV_END), "geometra"),
-    (_abbrev_rx(r"\brag\.?\b" + _ABBREV_END), "ragioniere"),
-    (_abbrev_rx(r"\bcomm\.?\b" + _ABBREV_END), "commercialista"),
-    (_abbrev_rx(r"\bdott\.?\s*comm\.?\b" + _ABBREV_END), "dottore commercialista"),
-    # --- Generic shorthand / Latin-ish
-    (_abbrev_rx(r"\becc\.?\b" + _ABBREV_END), "eccetera"),
-    (_abbrev_rx(r"\betc\.?\b" + _ABBREV_END), "eccetera"),
-    (_abbrev_rx(r"\bes\.?\b" + _ABBREV_END), "per esempio"),
-    (_abbrev_rx(r"\bp\.?\s*es\.?\b" + _ABBREV_END), "per esempio"),
-    (_abbrev_rx(r"\bad\.?\s*es\.?\b" + _ABBREV_END), "ad esempio"),
-    (_abbrev_rx(r"\bcioe\.?\b" + _ABBREV_END), "cioè"),
-    (_abbrev_rx(r"\boss\.?\b" + _ABBREV_END), "ossia"),
-    (_abbrev_rx(r"\bcfr\.?\b" + _ABBREV_END), "confronta"),
-    (_abbrev_rx(r"\bvd\.?\b" + _ABBREV_END), "vedi"),
-    (_abbrev_rx(r"\bvv\.?\b" + _ABBREV_END), "vedi"),
-    # --- Document structure / references (useful for academic text)
-    (_abbrev_rx(r"\bfig\.?\b" + _ABBREV_END), "figura"),
-    (_abbrev_rx(r"\btab\.?\b" + _ABBREV_END), "tabella"),
-    (_abbrev_rx(r"\beq\.?\b" + _ABBREV_END), "equazione"),
-    (_abbrev_rx(r"\bsez\.?\b" + _ABBREV_END), "sezione"),
-    (_abbrev_rx(r"\bsec\.?\b" + _ABBREV_END), "sezione"),
-    (_abbrev_rx(r"\bcap\.?\b" + _ABBREV_END), "capitolo"),
-    (_abbrev_rx(r"\bpar\.?\b" + _ABBREV_END), "paragrafo"),
-    (_abbrev_rx(r"\bapp\.?\b" + _ABBREV_END), "appendice"),
-    (_abbrev_rx(r"\bpagg\.?\b" + _ABBREV_END), "pagine"),
-    (_abbrev_rx(r"\bpag\.?\b" + _ABBREV_END), "pagina"),
-    # --- Identifiers / contact / numbering
-    (_abbrev_rx(r"\btel\.?\b" + _ABBREV_END), "telefono"),
-    (_abbrev_rx(r"\bcell\.?\b" + _ABBREV_END), "cellulare"),
-    (_abbrev_rx(r"\bint\.?\b" + _ABBREV_END), "interno"),
-    (_abbrev_rx(r"\bn\.?\b" + _ABBREV_END), "numero"),
-    (_abbrev_rx(r"\bnn\.?\b" + _ABBREV_END), "numeri"),
-    (_abbrev_rx(r"\bnr\.?\b" + _ABBREV_END), "numero"),
-    (_abbrev_rx(r"\bcod\.?\s*fisc\.?\b" + _ABBREV_END), "codice fiscale"),
-    (_abbrev_rx(r"\bc\.?\s*f\.?\b" + _ABBREV_END), "codice fiscale"),
-    (_abbrev_rx(r"\bp\.?\s*iva\.?\b" + _ABBREV_END), "partita iva"),
-    (_abbrev_rx(r"\bpiva\b" + _ABBREV_END), "partita iva"),
-    # --- Dates / formal ref (common in letters)
-    (_abbrev_rx(r"\bu\.?\s*s\.?\b" + _ABBREV_END), "ultimo scorso"),
-    (_abbrev_rx(r"\bp\.?\s*v\.?\b" + _ABBREV_END), "prossimo venturo"),
-    # --- Company legal forms (common in names)
-    (_abbrev_rx(r"\bs\.?\s*p\.?\s*a\.?\b" + _ABBREV_END), "società per azioni"),
-    (_abbrev_rx(r"\bs\.?\s*r\.?\s*l\.?\b" + _ABBREV_END), "società a responsabilità limitata"),
-    (_abbrev_rx(r"\bs\.?\s*n\.?\s*c\.?\b" + _ABBREV_END), "società in nome collettivo"),
-    (_abbrev_rx(r"\bs\.?\s*a\.?\s*s\.?\b" + _ABBREV_END), "società in accomandita semplice"),
-    (_abbrev_rx(r"\bcoop\.?\b" + _ABBREV_END), "cooperativa"),
-    (_abbrev_rx(r"\bonlus\b" + _ABBREV_END), "organizzazione non lucrativa di utilità sociale"),
-    # --- Months (common in dates)
-    (_abbrev_rx(r"\bgen\.?\b" + _ABBREV_END), "gennaio"),
-    (_abbrev_rx(r"\bfeb\.?\b" + _ABBREV_END), "febbraio"),
-    (_abbrev_rx(r"\bmar\.?\b" + _ABBREV_END), "marzo"),
-    (_abbrev_rx(r"\bapr\.?\b" + _ABBREV_END), "aprile"),
-    (_abbrev_rx(r"\bmag\.?\b" + _ABBREV_END), "maggio"),
-    (_abbrev_rx(r"\bgiu\.?\b" + _ABBREV_END), "giugno"),
-    (_abbrev_rx(r"\blug\.?\b" + _ABBREV_END), "luglio"),
-    (_abbrev_rx(r"\bago\.?\b" + _ABBREV_END), "agosto"),
-    (_abbrev_rx(r"\bset\.?\b" + _ABBREV_END), "settembre"),
-    (_abbrev_rx(r"\bott\.?\b" + _ABBREV_END), "ottobre"),
-    (_abbrev_rx(r"\bnov\.?\b" + _ABBREV_END), "novembre"),
-    (_abbrev_rx(r"\bdic\.?\b" + _ABBREV_END), "dicembre"),
-    # --- Web/contact tokens (optional but often helpful in prompts)
-    (_abbrev_rx(r"\be-?mail\b" + _ABBREV_END), "email"),
-    (_abbrev_rx(r"\bwww\.?\b" + _ABBREV_END), "doppia vu doppia vu doppia vu"),
+# (forma abbreviata, forma estesa)
+_IT_ABBREV_STEMS: list[tuple[str, str]] = [
+    # cortesia
+    (r"spett\.?(?:\s*le\.?)?", "spettabile"),
+    (r"egr\.?", "egregio"),
+    (r"gent\.?\s*mo\.?", "gentilissimo"),
+    (r"gent\.?\s*ma\.?", "gentilissima"),
+    (r"ill\.?\s*mo\.?", "illustrissimo"),
+    (r"ill\.?\s*ma\.?", "illustrissima"),
+    (r"c\.?\s*a\.?", "cortese attenzione"),
+    # titoli e professioni
+    (r"sig\.?\s*ra\.?", "signora"),
+    (r"sig\.?\s*na\.?", "signorina"),
+    (r"sigg\.?", "signori"),
+    (r"sig\.?", "signor"),
+    (r"dott\.?\s*ssa\.?", "dottoressa"),
+    (r"dott\.?\s*comm\.?", "dottore commercialista"),
+    (r"dott\.?", "dottore"),
+    (r"prof\.?\s*ssa\.?", "professoressa"),
+    (r"prof\.?", "professore"),
+    (r"ing\.?", "ingegnere"),
+    (r"arch\.?", "architetto"),
+    (r"avv\.?", "avvocato"),
+    (r"geom\.?", "geometra"),
+    (r"rag\.?", "ragioniere"),
+    (r"comm\.?", "commercialista"),
+    # rinvii e latinismi
+    (r"ecc\.?", "eccetera"),
+    (r"etc\.?", "eccetera"),
+    (r"p\.?\s*es\.?", "per esempio"),
+    (r"ad\.?\s*es\.?", "ad esempio"),
+    (r"es\.?", "per esempio"),
+    (r"cfr\.?", "confronta"),
+    (r"vd\.?", "vedi"),
+    (r"vv\.?", "vedi"),
+    # struttura di documenti e rinvii
+    (r"fig\.?", "figura"),
+    (r"tab\.?", "tabella"),
+    (r"eq\.?", "equazione"),
+    (r"sez\.?", "sezione"),
+    (r"sec\.?", "sezione"),
+    (r"cap\.?", "capitolo"),
+    (r"par\.?", "paragrafo"),
+    (r"app\.?", "appendice"),
+    (r"pagg\.?", "pagine"),
+    (r"pag\.?", "pagina"),
+    # recapiti e numerazione
+    (r"tel\.?", "telefono"),
+    (r"cell\.?", "cellulare"),
+    (r"int\.?", "interno"),
+    (r"cod\.?\s*fisc\.?", "codice fiscale"),
+    (r"c\.?\s*f\.?", "codice fiscale"),
+    (r"p\.?\s*iva\.?", "partita iva"),
+    (r"piva", "partita iva"),
+    (r"nn\.?", "numeri"),
+    (r"nr\.?", "numero"),
+    (r"n\.?", "numero"),
+    # formule d'ufficio
+    (r"u\.?\s*s\.?", "ultimo scorso"),
+    (r"p\.?\s*v\.?", "prossimo venturo"),
+    # ragioni sociali
+    (r"s\.?\s*r\.?\s*l\.?", "società a responsabilità limitata"),
+    (r"s\.?\s*p\.?\s*a\.?", "società per azioni"),
+    (r"s\.?\s*n\.?\s*c\.?", "società in nome collettivo"),
+    (r"s\.?\s*a\.?\s*s\.?", "società in accomandita semplice"),
+    (r"coop\.?", "cooperativa"),
+    (r"onlus", "organizzazione non lucrativa di utilità sociale"),
+    # mesi (date in forma breve)
+    (r"gen\.?", "gennaio"),
+    (r"feb\.?", "febbraio"),
+    (r"mar\.?", "marzo"),
+    (r"apr\.?", "aprile"),
+    (r"mag\.?", "maggio"),
+    (r"giu\.?", "giugno"),
+    (r"lug\.?", "luglio"),
+    (r"ago\.?", "agosto"),
+    (r"set\.?", "settembre"),
+    (r"ott\.?", "ottobre"),
+    (r"nov\.?", "novembre"),
+    (r"dic\.?", "dicembre"),
+    # indirizzi web
+    (r"www\.?", "doppia vu doppia vu doppia vu"),
 ]
 
-# More aggressive abbreviations
+
+def _abbrev_rx(pattern: str) -> re.Pattern[str]:
+    return re.compile(r"(?<![\w])" + pattern + _ABBREV_END, re.IGNORECASE)
+
+
+_IT_ABBREV: list[tuple[re.Pattern[str], str]] = [
+    (_abbrev_rx(stem), full) for stem, full in _IT_ABBREV_STEMS
+]
 
 
 def expand_italian_abbreviations(text: str) -> str:
