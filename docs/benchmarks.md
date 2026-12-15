@@ -11,8 +11,7 @@ leaderboard such as [TTS-Arena-V2](https://huggingface.co/spaces/TTS-AGI/TTS-Are
 - **ASR word-match** = similarity (difflib ratio on words, 100% = identical) between the text
   sent to the TTS and the transcript of the produced audio, transcribed with
   `whisper-large-v3-turbo` (language `it`).
-- Machines: **Nitro** = laptop, NVIDIA GTX 1660 Ti 6 GB, Windows; **PC** = desktop with two
-  NVIDIA CUDA GPUs.
+- Machines: **laptop** = NVIDIA GTX 1660 Ti 6 GB, Windows; **desktop** = two NVIDIA CUDA GPUs.
 - Numbers are single runs, warmed-up unless marked "cold"; engines differ in voice, hardware and
   text, so rows are comparable only within a table.
 
@@ -23,17 +22,17 @@ Italian; the same text for every engine. One voice per engine (voice cloning whe
 
 | engine | where | voice | wall (s) | audio (s) | RTF | ASR word-match |
 |---|---|---:|---:|---:|---:|---:|
-| phonon | Nitro, CPU | gigi-lonfo | 27.9 | 101.67 | **0.27** | 99.4% |
-| xtts (warm) | Nitro, GPU | gigi-lonfo | n.d. | n.d. | **0.74** | 99.4% |
-| xtts (cold) | Nitro, GPU | gigi-lonfo | n.d. | n.d. | 0.88 | — |
-| xtts (warm, after text fix) | PC, GPU | riccardo-ricobello | 60–73 | ~120 | **0.50** | 99.4% |
-| xtts (cold) | PC, GPU | riccardo-ricobello | n.d. | n.d. | 0.88 | — |
-| omnivoice | PC, GPU | n.d. | ~78 | n.d. | **0.40** | 96.9% |
-| qwen3tts | PC, GPU | n.d. | 467 | n.d. | **4.10** | 98.2% |
-| vibevoice — before smart split | PC, GPU | n.d. | 215.8 | 72.13 | 2.02 | 65.1% |
-| vibevoice — after smart split (9 chunks) | PC, GPU | n.d. | 311.8 | 135.60 | 2.06 | 86.3% |
+| phonon | laptop, CPU | clone A | 27.9 | 101.67 | **0.27** | 99.4% |
+| xtts (warm) | laptop, GPU | clone A | n.d. | n.d. | **0.74** | 99.4% |
+| xtts (cold) | laptop, GPU | clone A | n.d. | n.d. | 0.88 | — |
+| xtts (warm, after text fix) | desktop, GPU | clone B | 60–73 | ~120 | **0.50** | 99.4% |
+| xtts (cold) | desktop, GPU | clone B | n.d. | n.d. | 0.88 | — |
+| omnivoice | desktop, GPU | n.d. | ~78 | n.d. | **0.40** | 96.9% |
+| qwen3tts | desktop, GPU | n.d. | 467 | n.d. | **4.10** | 98.2% |
+| vibevoice — before smart split | desktop, GPU | n.d. | 215.8 | 72.13 | 2.02 | 65.1% |
+| vibevoice — after smart split (9 chunks) | desktop, GPU | n.d. | 311.8 | 135.60 | 2.06 | 86.3% |
 
-Notes: XTTS on the PC got a punctuation fix the same evening (a spoken full stop became `;`), so
+Notes: XTTS on the desktop got a punctuation fix the same evening (a spoken full stop became `;`), so
 0.50 is measured after that fix. Vibevoice was splitting nothing (one chunk, tail lost); with
 the same smart split used by other engines (profile 230/250/50) it produced 9 chunks and a full
 length output — ASR match went from 65.1% to 86.3% at the same RTF.
@@ -45,15 +44,15 @@ noted; they are indicative, not a controlled comparison.
 
 | engine | where | RTF | notes |
 |---|---|---:|---|
-| kokoro | Nitro, CUDA | 0.11 | 9.75 s of audio in 1.4–1.7 s, load 1.6 s once |
-| kokoro (warm, per-phrase bench) | Nitro | 0.14 | 0.84 in a cold-per-phrase bench |
-| xtts (service) | Nitro, GPU | 0.80 | ~3.1 s for a 3.7 s phrase; load 38 s |
-| supertonic | Nitro, CPU | 0.45 | load 1.5 s, 0 VRAM |
-| chatterbox v3 | Nitro, GPU | 1.85 | 4.9 GB VRAM |
-| turbo (English only) | Nitro, GPU | 0.86 | |
-| qwen3 (llama-tts one-shot) | Nitro, GPU | 1.97 | one process per phrase |
+| kokoro | laptop, CUDA | 0.11 | 9.75 s of audio in 1.4–1.7 s, load 1.6 s once |
+| kokoro (warm, per-phrase bench) | laptop | 0.14 | 0.84 in a cold-per-phrase bench |
+| xtts (service) | laptop, GPU | 0.80 | ~3.1 s for a 3.7 s phrase; load 38 s |
+| supertonic | laptop, CPU | 0.45 | load 1.5 s, 0 VRAM |
+| chatterbox v3 | laptop, GPU | 1.85 | 4.9 GB VRAM |
+| turbo (English only) | laptop, GPU | 0.86 | |
+| qwen3 (llama-tts one-shot) | laptop, GPU | 1.97 | one process per phrase |
 
-Phonon (Nitro, CPU, f32, 24 kHz mono):
+Phonon (laptop, CPU, f32, 24 kHz mono):
 
 | voice | audio (s) | wall (s) | RTF |
 |---|---:|---:|---:|

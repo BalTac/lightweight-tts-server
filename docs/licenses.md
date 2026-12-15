@@ -9,6 +9,12 @@ The Apache-2.0 licence covers this repository's code only. It does **not** relic
 weights or third-party libraries the server downloads or talks to. Cloned voices are not part of
 this repository at all.
 
+## Third-party source code
+
+No third-party source code is copied into this repository: external libraries are used as
+dependencies (installed with pip), never vendored. The Italian normalisation tables (accents,
+abbreviations) are written for this project.
+
 ## Models, weights and libraries
 
 | component | what it is | licence | notes |

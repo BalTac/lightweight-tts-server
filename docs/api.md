@@ -66,7 +66,7 @@ For `remote` engines the list comes from the remote `/v1/audio/voices` or the co
 Named synthesis profiles from the JSON file at `profiles.path`:
 
 ```json
-{"default": "hi-fi", "profiles": {"hi-fi": {"voice": "voices/gigi/ref.wav", "temperature": 0.75, "speed": 1.0}}}
+{"default": "hi-fi", "profiles": {"hi-fi": {"voice": "voices/my-voice/ref.wav", "temperature": 0.75, "speed": 1.0}}}
 ```
 
 `{"default": null, "profiles": {}}` when the file does not exist.

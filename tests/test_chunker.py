@@ -30,8 +30,8 @@ CASES = [
     ("fuori ci sono 20°", "venti gradi"),
     ("febbre a 38,5°C", "Celsius"),
     # protezioni
-    ("su 192.168.50.180 porta 8123", "192.168.50.180"),
-    ("ssh baltac@192.168.50.180 -p 8022", "baltac@192.168.50.180"),
+    ("su 192.168.1.10 porta 8123", "192.168.1.10"),
+    ("ssh user@192.168.1.10 -p 8022", "user@192.168.1.10"),
     ("il 2026-11-15 e il 25/12/2026", "2026-11-15"),
     ("versione v1.5.1 uscita ieri", "v1.5.1"),
     ("scrivi a pippo.rossi@example.com", "pippo.rossi@example.com"),

@@ -19,7 +19,7 @@ engines:
     kind: remote
     base_url: http://192.168.1.50:8008
     model: omnivoice                 # the remote model name
-    voice: riccardo-ricobello        # default voice (optional)
+    voice: example-voice        # default voice (optional)
     auth_env: VOICE_API_KEY          # env var holding the bearer token (optional)
     languages: [it, en]
     timeout_s: 600

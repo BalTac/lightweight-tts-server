@@ -148,7 +148,7 @@ def test_phonon_load_cloned_voices_and_synth(tmp_path, monkeypatch):
     _fake_ptts(monkeypatch)
     vdir = tmp_path / "voices-phonon"
     vdir.mkdir()
-    (vdir / "gigi-lonfo.safetensors").write_bytes(b"x")
+    (vdir / "voce-clone.safetensors").write_bytes(b"x")
     adapter = PhononAdapter(
         "phonon",
         {"model": "hf://gradium/phonon-40m-it", "quant": "f32", "lang": "it",
@@ -157,7 +157,7 @@ def test_phonon_load_cloned_voices_and_synth(tmp_path, monkeypatch):
     )
     assert adapter.available() is True
     adapter.load(Backend.CPU)
-    assert "gigi-lonfo" in adapter._tts.voices
+    assert "voce-clone" in adapter._tts.voices
     assert adapter.backend == Backend.CPU
 
     out = adapter.synthesize("ciao")
@@ -165,11 +165,11 @@ def test_phonon_load_cloned_voices_and_synth(tmp_path, monkeypatch):
     assert out.sample_rate == 24000 and len(out.pcm) == 4 * 2
 
     # a voice given as a profile path resolves to the folder name
-    adapter.synthesize("ciao", voice="/somewhere/voices/gigi-lonfo/ref.wav")
-    assert adapter._tts.last_voice == "gigi-lonfo"
+    adapter.synthesize("ciao", voice="/somewhere/voices/voce-clone/ref.wav")
+    assert adapter._tts.last_voice == "voce-clone"
 
     names = [(v.name, v.kind) for v in adapter.list_voices()]
-    assert ("gigi-lonfo", "clonata") in names
+    assert ("voce-clone", "clonata") in names
     assert ("Giulia", "catalogo") in names
     adapter.unload()
     assert not adapter.loaded

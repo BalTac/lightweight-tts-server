@@ -131,12 +131,12 @@ def test_xtts_adapter_starts_worker_synthesizes_and_stops(tmp_path, monkeypatch)
     assert sent["lang"] == "it" and sent["ref"] == str(ref)
 
     # a voice by name -> voices/<name>/ref.wav
-    (voices / "gigi").mkdir(parents=True)
-    _wav(voices / "gigi" / "ref.wav")
-    adapter.synthesize("prova", voice="gigi")
+    (voices / "voce").mkdir(parents=True)
+    _wav(voices / "voce" / "ref.wav")
+    adapter.synthesize("prova", voice="voce")
     sent = __import__("json").loads(capture.read_text(encoding="utf-8"))
-    assert sent["ref"].endswith("gigi\\ref.wav") or sent["ref"].endswith("gigi/ref.wav")
-    assert [v.name for v in adapter.list_voices()] == ["gigi"]
+    assert sent["ref"].endswith("voce\\ref.wav") or sent["ref"].endswith("voce/ref.wav")
+    assert [v.name for v in adapter.list_voices()] == ["voce"]
 
     with pytest.raises(ValueError):
         adapter.synthesize("x", voice="missing")

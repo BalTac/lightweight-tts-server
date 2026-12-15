@@ -272,7 +272,7 @@ _PROTECTED_SPAN_RE = re.compile(
     r"|\b[\w.\-/]+\.(?:py|md|json|log|ogg|wav|mp3|php|js|ts|sh|cmd|txt|toml|ini|yml|yaml|env|lnk)\b"
 )
 # 2026-11-15: la lista proteggeva solo tag, parentesi quadre e URL. IPv4, versioni,
-# email, date ISO e percorsi venivano espansi a meta' ("192.168.50.180" -> "centonovantadue.168.50.180").
+# email, date ISO e percorsi venivano espansi a meta' ("192.168.1.10" -> "centonovantadue.1.10").
 
 
 def _encode_pua_index(idx: int, start: str, end: str, base: int) -> str:

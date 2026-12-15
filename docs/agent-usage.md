@@ -58,7 +58,7 @@ Option B — the server splits, synthesises chunk by chunk, stitches and keeps t
 
 ```bash
 curl -s -X POST $BASE/v1/audio/speech/queue -H 'content-type: application/json' \
-  -d '{"model":"xtts","input":"...long text...","voice":"voices/gigi/ref.wav"}'
+  -d '{"model":"xtts","input":"...long text...","voice":"voices/my-voice/ref.wav"}'
 # -> {"id":"...", "status":"queued", "status_url":"/v1/audio/queue/<id>", "audio_url":null,
 #     "chunks_total":7, "chunks_done":0, "est_seconds":119.0}
 
